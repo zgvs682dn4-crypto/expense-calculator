@@ -203,6 +203,7 @@ function render() {
     `<div class="top"><h1>Калькулятор расходов</h1><label class="cur">Валюта<select id="cur">${CURS.map(c => `<option ${c === state.cur && !view.curOther ? "selected" : ""}>${c}</option>`).join("")}<option value="__o" ${!CURS.includes(state.cur) || view.curOther ? "selected" : ""}>Другая…</option></select>${!CURS.includes(state.cur) || view.curOther ? `<input id="cur-custom" maxlength="6" placeholder="£, zł, CHF" aria-label="Своя валюта" value="${esc(CURS.includes(state.cur) ? "" : state.cur)}">` : ""}</label></div>`,
     storageOk ? "" : `<div class="banner"><b>Записи не сохраняются.</b> Браузер не разрешает хранить данные, и после закрытия страницы всё пропадёт. Откройте «Копия и перенос данных» внизу, нажмите «Скопировать CSV» и сохраните текст, например в заметки.</div>`,
     state.items.some(i => i.ex) ? `<div class="notice"><span><b>Сейчас здесь примеры.</b> Они показывают, как всё работает. Когда разберётесь, уберите их и вносите свои.</span><button class="sm" data-act="rm-ex">Убрать примеры</button></div>` : "",
+    sync ? "" : `<div class="notice"><span><b>Нужны записи и на телефоне, и на компьютере?</b> Подключите свой Google: пять минут, один раз. Так же можно дать записи помощнику-ИИ.</span><button class="sm" data-act="sync-open">Настроить</button></div>`,
     summaryCard(md, prev), formCard(), listCard(md), breakdownCard(md), dynamicsCard(), catsCard(), syncCard(), csvCard(),
     `<p class="soft foot">${sync ? "Записи хранятся в этом браузере и в вашем хранилище Google." : "Записи хранятся только в этом браузере."}</p>`,
   ].join("");
@@ -520,6 +521,7 @@ document.addEventListener("click", ev => {
   else if (a === "del") view.confirm = id;
   else if (a === "del-no") view.confirm = null;
   else if (a === "del-yes") { state.items = state.items.filter(i => i.id !== id); view.confirm = null; }
+  else if (a === "sync-open") { view.syncOpen = true; render(); const el = $("sync-box"); if (el) el.scrollIntoView({block: "start"}); return; } // раздел внизу и свёрнут: по кнопке раскрываем и показываем
   else if (a === "rm-ex") { state.items = state.items.filter(i => !i.ex); if (state.exInc) { delete state.income[state.exInc]; state.exInc = null; } }
   else if (a === "cat-add") return addCat();
   else if (a === "cat-del") state.cats = state.cats.filter(c => c.n !== b.dataset.n);
