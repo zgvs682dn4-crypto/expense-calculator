@@ -70,6 +70,11 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;accent-color:va
 .donut div{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:0 22%}
 .donut b{font-size:17px;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
+.chart{width:100%;height:auto;display:block;margin:4px 0 8px}
+.chart text{fill:var(--soft);font:500 11px var(--f)}
+.chart .base{stroke:var(--line);stroke-width:1}
+.chart .i{fill:var(--ok)}.chart .e{fill:var(--bad)}
+.legend{display:flex;gap:4px 16px;flex-wrap:wrap;margin-bottom:8px}
 .chip{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 6px 4px 12px;font-size:15px;min-height:44px}
 .chip button{min-height:32px;padding:0 10px;font-size:14px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -186,7 +191,7 @@ function render() {
     `<div class="top"><h1>Семейный бюджет</h1><label class="cur">Валюта<select id="cur">${CURS.map(c => `<option ${c === state.cur && !view.curOther ? "selected" : ""}>${c}</option>`).join("")}<option value="__o" ${!CURS.includes(state.cur) || view.curOther ? "selected" : ""}>Другая…</option></select>${!CURS.includes(state.cur) || view.curOther ? `<input id="cur-custom" maxlength="6" placeholder="£, zł, CHF" aria-label="Своя валюта" value="${esc(CURS.includes(state.cur) ? "" : state.cur)}">` : ""}</label></div>`,
     storageOk ? "" : `<div class="banner"><b>Записи не сохраняются.</b> Браузер не разрешает хранить данные, и после закрытия страницы всё пропадёт. Откройте «Копия и перенос данных» внизу, нажмите «Скопировать CSV» и сохраните текст, например в заметки.</div>`,
     state.items.some(i => i.ex) ? `<div class="notice"><span><b>Сейчас здесь примеры.</b> Они показывают, как всё работает. Когда разберётесь, уберите их и вносите свои.</span><button class="sm" data-act="rm-ex">Убрать примеры</button></div>` : "",
-    summaryCard(md, prev), formCard(), listCard(md), breakdownCard(md), catsCard(), csvCard(),
+    summaryCard(md, prev), formCard(), listCard(md), breakdownCard(md), dynamicsCard(), catsCard(), csvCard(),
     `<p class="soft foot">Записи хранятся только в этом браузере.</p>`,
   ].join("");
   view.flash = "";
@@ -217,6 +222,25 @@ function breakdownCard(md) {
   <div class="donut" role="img" aria-label="Круговая диаграмма расходов и планов"><svg viewBox="0 0 42 42"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--chip)" stroke-width="5.5"/>${arcs}</svg><div><span class="soft">с планами</span><b${money(md.total).length > 12 ? ' style="font-size:12px"' : ""}>${money(md.total)}</b></div></div>
   ${md.byCat.map(x => `<div class="cat"><div class="row"><span><i class="dot" style="background:${x.c.c}"></i>${esc(x.c.n)}</span><span class="num">${money(x.v)} · ${Math.round(x.v / md.total * 100)}%</span></div><div class="bar"><i style="width:${x.v / md.total * 100}%;background:${x.c.c}"></i></div></div>`).join("")}
   </section>`;
+}
+
+// Динамика: доходы и расходы по месяцам (последние 6), остаток месяца и накопления нарастающим итогом. Месяц без дохода считается с нулевым доходом.
+function dynamicsCard() {
+  const yms = [...new Set([...state.items.map(i => ymOf(i.date)), ...Object.keys(state.income).filter(k => state.income[k] > 0)])].sort();
+  if (!yms.length) return "";
+  let cum = 0;
+  const all = yms.map(ym => { const m = monthData(ym), bal = m.income - m.total; cum += bal; return {ym, inc: m.income, tot: m.total, bal, cum}; });
+  const rows = all.slice(-6), n = rows.length, W = 300, slot = W / n, bw = Math.min(18, slot / 2 - 4);
+  const max = Math.max(1, ...rows.map(r => Math.max(r.inc, r.tot))), h = v => Math.max(v > 0 ? 2 : 0, v / max * 90);
+  const bars = rows.map((r, k) => { const cx = slot * k + slot / 2, hi = h(r.inc), he = h(r.tot), [y, m] = r.ym.split("-");
+    return `<rect class="i" x="${cx - bw - 1}" y="${100 - hi}" width="${bw}" height="${hi}" rx="2"/><rect class="e" x="${cx + 1}" y="${100 - he}" width="${bw}" height="${he}" rx="2"/><text x="${cx}" y="118" text-anchor="middle">${MONTHS[+m - 1].slice(0, 3)} ${y.slice(2)}</text>`; }).join("");
+  const prevYM = shiftMonth(todayYM(), -1);
+  return `<section class="card"><h2>Динамика по месяцам</h2>
+  <div class="legend soft"><span><i class="dot" style="background:var(--ok)"></i>Доход</span><span><i class="dot" style="background:var(--bad)"></i>Расходы (с планами)</span></div>
+  <svg class="chart" viewBox="0 0 ${W} 124" role="img" aria-label="Доходы и расходы по месяцам"><line class="base" x1="0" x2="${W}" y1="100" y2="100"/>${bars}</svg>
+  ${rows.slice().reverse().map(r => `<div class="item"><div class="row"><span style="text-transform:capitalize">${monthLabel(r.ym)}${r.ym === prevYM ? `<span class="badge">прошлый</span>` : r.ym === todayYM() ? `<span class="badge">текущий</span>` : ""}</span><span class="num ${r.bal < 0 ? "bad" : "ok"}"><b>${money(r.bal)}</b></span></div>
+  <div class="soft">доход ${money(r.inc)} · расходы ${money(r.tot)} · накоплено ${money(r.cum)}</div></div>`).join("")}
+  <p class="soft" style="margin:8px 0 0">Справа остаток месяца: доход минус расходы. «Накоплено» — эти остатки нарастающим итогом за все месяцы с записями.</p></section>`;
 }
 
 function formCard() {
