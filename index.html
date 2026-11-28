@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f7a74">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Бюджет">
+<title>Семейный бюджет</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Макет: одна колонка, карточки сверху вниз: итог месяца с доходом и остатком, форма, список, категории, копия. Спокойный сине-зелёный акцент. */
+:root{--bg:#f2f5f6;--card:#ffffff;--ink:#1a2327;--soft:#5d6a70;--line:#dde4e7;--chip:#e9eff1;--acc:#1f7a74;--on-acc:#ffffff;--bad:#b83a3a;--warn:#8a5a0c;--ok:#237a4b;--f:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121819;--card:#1b2325;--ink:#e9f0f1;--soft:#9aa8ad;--line:#2d3a3d;--chip:#253033;--acc:#4cc2b8;--on-acc:#0c1c1b;--bad:#ff8585;--warn:#e3b05a;--ok:#5fd493;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121819;--card:#1b2325;--ink:#e9f0f1;--soft:#9aa8ad;--line:#2d3a3d;--chip:#253033;--acc:#4cc2b8;--on-acc:#0c1c1b;--bad:#ff8585;--warn:#e3b05a;--ok:#5fd493;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--f);padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));overflow-x:hidden}
+main{max-width:640px;margin:0 auto;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+h1{font-size:24px;line-height:1.2;margin:4px 0 0;font-weight:700;text-wrap:balance}
+h2{font-size:17px;margin:0 0 12px;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;min-width:0}
+.row>span:first-child{min-width:0;overflow-wrap:anywhere}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.big{overflow-wrap:anywhere;font-size:32px;font-weight:700;line-height:1.15;letter-spacing:-.01em}
+.soft{color:var(--soft);font-size:14px;overflow-wrap:anywhere}
+.bad{color:var(--bad)}
+.ok{color:var(--ok)}
+button,input,select,textarea{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:52px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--chip);cursor:pointer;font-weight:500}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
+button.sm{min-height:44px;padding:0 14px;font-size:15px}
+button.danger{color:var(--bad)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{width:100%;min-height:52px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+textarea{min-height:110px;padding:12px 14px;resize:vertical}
+label{display:grid;gap:6px;font-size:14px;color:var(--soft)}
+label.chk{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--ink);min-height:44px}
+label.chk input{width:24px;min-height:24px;height:24px;flex:none;accent-color:var(--acc)}
+.form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.nav{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:8px;align-items:center;margin-bottom:12px}
+.nav button{padding:0}
+.nav strong{text-align:center;font-size:18px;text-transform:capitalize}
+.err{color:var(--bad);font-size:14px}
+.banner{border:1px solid var(--warn);color:var(--warn);border-radius:12px;padding:12px 14px;font-size:15px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;flex:none}
+.bar{height:8px;border-radius:4px;background:var(--chip);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px}
+.cat{padding:10px 0}.cat+.cat{border-top:1px solid var(--line)}
+.item{padding:12px 0}.item+.item{border-top:1px solid var(--line)}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--chip);color:var(--soft);margin-left:6px;white-space:nowrap}
+.badge.plan{background:transparent;border:1px solid var(--warn);color:var(--warn)}
+.donut{position:relative;width:min(100%,220px);aspect-ratio:1;margin:8px auto 16px}
+.donut svg{width:100%;height:100%;display:block}
+.donut div{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:0 22%}
+.donut b{font-size:17px;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 6px 4px 12px;font-size:15px;min-height:44px}
+.chip button{min-height:32px;padding:0 10px;font-size:14px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.top select{width:auto;min-width:84px}
+.sum{border-top:1px solid var(--line);margin-top:14px;padding-top:12px;display:grid;gap:8px}
+</style>
+<main id="app"></main>
+<script>
+"use strict";
+const KEY = "family-budget-v1";
+const PALETTE = ["#2f9e8f","#e07a3f","#4f7fd1","#b565c9","#d9a21b","#d4577f","#6aa84f","#7a8a99","#8b6b4a","#4cb3d4","#c9524a","#9a8f2f"];
+const BASE_CATS = ["Продукты","Жильё","Дети","Транспорт","Воспитание","Кредиты","Здоровье","Развлечения","Другое"];
+const CURS = ["₽","DKK","€","$","грн","Br","₸"];
+const MONTHS = ["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];
+
+// ---------- вспомогательное ----------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+const ymOf = d => d.slice(0, 7);
+const shiftMonth = (ym, n) => { const [y, m] = ym.split("-").map(Number), t = new Date(Date.UTC(y, m - 1 + n, 1)); return t.toISOString().slice(0, 7); };
+const monthLabel = ym => MONTHS[+ym.slice(5) - 1] + " " + ym.slice(0, 4);
+const todayYM = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1); };
+const todayStr = () => { const d = new Date(); return todayYM() + "-" + pad(d.getDate()); };
+const fmtDate = d => d.split("-").reverse().join(".");
+function validDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (!m) return false;
+  const y = +m[1], mo = +m[2], d = +m[3], t = new Date(Date.UTC(y, mo - 1, d));
+  return y >= 1900 && t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
+// «1250», «1 250,50», «1250.5» -> копейки (целое); NaN, если не число или не больше нуля
+function parseAmount(s) {
+  s = String(s).replace(/[\s ]/g, "").replace(",", ".");
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s);
+  if (!m || m[1].length > 9) return NaN; // до 999 999 999,99
+  const v = Number(m[1]) * 100 + Number((m[2] || "").padEnd(2, "0") || 0);
+  return v > 0 ? v : NaN;
+}
+const sum = a => a.reduce((s, i) => s + i.amount, 0);
+const money = o => new Intl.NumberFormat("ru-RU", {minimumFractionDigits: Math.abs(o) % 100 ? 2 : 0, maximumFractionDigits: 2}).format(o / 100) + " " + state.cur;
+const csvAmount = o => (o / 100).toFixed(2).replace(".", ",");
+const amtStr = o => o % 100 ? csvAmount(o) : String(o / 100);
+
+// ---------- данные и хранение ----------
+let storageOk = true, state, view = {month: todayYM(), edit: null, confirm: null, errors: [], catErr: "", incErr: "", msg: "", paidTouched: false};
+function freshState() {
+  const ym = todayYM(), prev = shiftMonth(ym, -1), last = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+  const ex = (name, amount, ym2, day, cat, i, paid = true) => ({id: "ex" + i, name, amount, date: ym2 + "-" + pad(Math.min(day, last)), cat, paid, ex: true});
+  return {
+    v: 2, cur: "₽", exInc: ym, income: {[ym]: 3000000},
+    cats: BASE_CATS.map((n, i) => ({n, c: PALETTE[i]})),
+    items: [
+      ex("Продукты на неделю", 345090, ym, 3, "Продукты", 1), ex("Проезд", 60000, ym, 5, "Транспорт", 2),
+      ex("Аптека", 128050, ym, 8, "Здоровье", 3), ex("Кружок у ребёнка", 250000, ym, 28, "Воспитание", 4, false),
+      ex("Продукты", 298000, prev, 6, "Продукты", 5), ex("Квартплата", 520000, prev, 10, "Жильё", 6), ex("Кино", 90000, prev, 14, "Развлечения", 7),
+    ],
+  };
+}
+function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { storageOk = false; }
+  if (raw) {
+    try {
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.items) && Array.isArray(s.cats)) {
+        s.income = s.income || {};
+        s.items = s.items.filter(i => i && typeof i === "object" && Number.isFinite(i.amount));
+        s.items.forEach(i => { if (typeof i.paid !== "boolean") i.paid = true; }); // старые записи считаются оплаченными
+        if (!s.cats.length) s.cats = freshState().cats;
+        s.cur = String(s.cur || "₽").replace(/[<>&"']/g, "").slice(0, 6) || "₽";
+        return s;
+      }
+    } catch (e) {}
+    try { localStorage.setItem(KEY + "-broken", raw); } catch (e) {} // копия: save() перезапишет основной ключ
+  }
+  return freshState();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { storageOk = false; } }
+function probeStorage() { try { localStorage.setItem(KEY + "-t", "1"); localStorage.removeItem(KEY + "-t"); } catch (e) { storageOk = false; } }
+const color = n => (state.cats.find(c => c.n === n) || {c: "#7a8a99"}).c;
+
+// ---------- расчёты ----------
+function monthData(ym) {
+  const items = state.items.filter(i => ymOf(i.date) === ym), total = sum(items), paid = sum(items.filter(i => i.paid));
+  const byCat = state.cats.map(c => ({c, v: sum(items.filter(i => i.cat === c.n))})).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  return {items, total, paid, plan: total - paid, byCat, income: state.income[ym] || 0};
+}
+
+// ---------- отрисовка ----------
+const canDownload = (() => { try { return window.top === window.self && "download" in HTMLAnchorElement.prototype && typeof Blob === "function"; } catch (e) { return false; } })();
+
+// Запоминает недописанную запись, чтобы перерисовка (доход, валюта, месяц) её не стирала. Пустую форму не трогает.
+function snapForm() {
+  if (!$("f-name")) return;
+  const id = view.edit ? view.edit.id : "", e = {id, name: $("f-name").value, amountStr: $("f-amount").value, date: $("f-date").value, cat: $("f-cat").value, paid: $("f-paid").checked};
+  view.edit = !id && !e.name && !e.amountStr ? null : e;
+}
+function render() {
+  const keepFocus = document.activeElement && document.activeElement.id;
+  const md = monthData(view.month), prev = monthData(shiftMonth(view.month, -1));
+  $("app").innerHTML = [
+    `<div class="top"><h1>Семейный бюджет</h1></div>`,
+    storageOk ? "" : `<div class="banner"><b>Записи не сохраняются.</b> Браузер не разрешает хранить данные, и после закрытия страницы всё пропадёт. Нажмите «Скопировать CSV» внизу и сохраните текст, например в заметки.</div>`,
+    summaryCard(md, prev), formCard(), listCard(md), catsCard(), csvCard(),
+    `<div class="top"><span class="soft">Записи хранятся только в этом браузере.</span><label style="grid-auto-flow:column;align-items:center;gap:8px">Валюта<select id="cur">${CURS.map(c => `<option ${c === state.cur && !view.curOther ? "selected" : ""}>${c}</option>`).join("")}<option value="__o" ${!CURS.includes(state.cur) || view.curOther ? "selected" : ""}>Другая…</option></select>${!CURS.includes(state.cur) || view.curOther ? `<input id="cur-custom" maxlength="6" placeholder="£, zł, CHF" aria-label="Своя валюта" value="${esc(CURS.includes(state.cur) ? "" : state.cur)}" style="width:6.5em">` : ""}</label></div>`,
+  ].join("");
+  if (keepFocus && $(keepFocus) && ["f-name", "f-amount", "f-date", "csv", "income"].includes(keepFocus)) $(keepFocus).focus();
+}
+
+function summaryCard(md, prev) {
+  let cmp;
+  if (!prev.total) cmp = md.total ? "В прошлом месяце расходов не было." : "Пока нет расходов.";
+  else if (!md.total) cmp = "В прошлом месяце: " + money(prev.total) + ".";
+  else { const p = (md.total - prev.total) / prev.total * 100; cmp = "Всего с планами к прошлому месяцу: " + (p > 0 ? "+" : "") + p.toFixed(1).replace(".", ",") + "% (было " + money(prev.total) + ")."; }
+  let off = 0;
+  const arcs = md.byCat.map(x => { const p = x.v / md.total * 100, el = `<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c.c}" stroke-width="5.5" stroke-dasharray="${p} ${100 - p}" stroke-dashoffset="${25 - off}"/>`; off += p; return el; }).join("");
+  const now = md.income - md.paid, after = md.income - md.total;
+  return `<section class="card"><div class="nav"><button data-act="mprev" aria-label="Предыдущий месяц">←</button><strong>${monthLabel(view.month)}</strong><button data-act="mnext" aria-label="Следующий месяц">→</button></div>
+  <div class="acts" style="justify-content:space-between;align-items:center"><div><div class="soft">Потрачено</div><div class="big num">${money(md.paid)}</div></div>${view.month !== todayYM() ? `<button class="sm" data-act="mnow">Текущий месяц</button>` : ""}</div>
+  ${md.plan ? `<div class="row" style="margin-top:8px"><span>Ещё предстоит</span><span class="num"><b>${money(md.plan)}</b></span></div>` : ""}
+  <p class="soft" style="margin:8px 0 0">${cmp}</p>
+  <div class="sum"><label>Доход за месяц<input id="income" inputmode="decimal" value="${md.income ? esc(amtStr(md.income)) : ""}" placeholder="Например, 60 000" autocomplete="off"></label>
+  <div class="err">${esc(view.incErr)}</div>
+  ${md.income ? `<div class="row"><span>Остаток сейчас</span><span class="num ${now < 0 ? "bad" : ""}"><b>${money(now)}</b></span></div>${md.plan ? `<div class="row"><span>После всех платежей</span><span class="num ${after < 0 ? "bad" : "ok"}"><b>${money(after)}</b></span></div>` : ""}` : ""}</div>
+  ${md.total ? `<div class="donut" role="img" aria-label="Круговая диаграмма расходов и планов"><svg viewBox="0 0 42 42"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--chip)" stroke-width="5.5"/>${arcs}</svg><div><span class="soft">с планами</span><b>${money(md.total)}</b></div></div>` : ""}
+  ${md.byCat.map(x => `<div class="cat"><div class="row"><span><i class="dot" style="background:${x.c.c}"></i>${esc(x.c.n)}</span><span class="num">${money(x.v)} · ${Math.round(x.v / md.total * 100)}%</span></div><div class="bar"><i style="width:${x.v / md.total * 100}%;background:${x.c.c}"></i></div></div>`).join("")}
+  </section>`;
+}
+
+function formCard() {
+  const e = view.edit || {id: "", name: "", amountStr: "", date: view.month === todayYM() ? todayStr() : view.month + "-01", cat: state.cats[0].n, paid: null};
+  const paid = e.paid === null ? e.date <= todayStr() : e.paid;
+  return `<section class="card" id="form"><h2>${e.id ? "Изменить запись" : "Новая запись"}</h2>
+  <div class="form">
+   <label>Название<input id="f-name" value="${esc(e.name)}" placeholder="Например, продукты" autocomplete="off"></label>
+   <label>Сумма<input id="f-amount" inputmode="decimal" value="${esc(e.amountStr)}" placeholder="1 250,50" autocomplete="off"></label>
+   <label>Дата (для плана: когда платить)<input id="f-date" type="date" value="${esc(e.date)}"></label>
+   <label>Категория<select id="f-cat">${state.cats.map(c => `<option ${c.n === e.cat ? "selected" : ""}>${esc(c.n)}</option>`).join("")}</select></label>
+  </div>
+  <label class="chk" style="margin-top:12px"><input type="checkbox" id="f-paid" ${paid ? "checked" : ""}>Оплачено <span class="soft">(без галочки это план на будущее)</span></label>
+  <div class="err" id="f-err" style="margin:10px 0">${view.errors.map(esc).join("<br>")}</div>
+  <div class="acts"><button class="pri" data-act="save">${e.id ? "Сохранить" : "Добавить"}</button>${e.id ? `<button data-act="cancel">Отмена</button>` : ""}</div></section>`;
+}
+
+function listCard(md) {
+  const hasEx = state.items.some(i => i.ex);
+  const rows = md.items.slice().sort((a, b) => (a.paid - b.paid) || b.date.localeCompare(a.date) || a.name.localeCompare(b.name)).map(i => {
+    const ask = view.confirm === i.id;
+    return `<div class="item"><div class="row"><span><i class="dot" style="background:${color(i.cat)}"></i>${esc(i.name)}${i.paid ? "" : `<span class="badge plan">план</span>`}${i.ex ? `<span class="badge">пример</span>` : ""}</span><span class="num">${money(i.amount)}</span></div>
+    <div class="soft">${fmtDate(i.date)} · ${esc(i.cat)}</div>
+    <div class="acts" style="margin-top:8px">${ask ? `<span class="bad" style="align-self:center">Удалить?</span><button class="sm danger" data-act="del-yes" data-id="${i.id}">Да, удалить</button><button class="sm" data-act="del-no">Отмена</button>` : `${i.paid ? "" : `<button class="sm pri" data-act="pay" data-id="${i.id}">Оплачено</button>`}<button class="sm" data-act="edit" data-id="${i.id}">Изменить</button><button class="sm danger" data-act="del" data-id="${i.id}">Удалить</button>`}</div></div>`;
+  }).join("");
+  return `<section class="card"><h2>Записи за ${monthLabel(view.month)}</h2>
+  ${hasEx ? `<div class="acts" style="margin-bottom:8px;align-items:center"><span class="soft" style="flex:1;min-width:160px">Это примеры, чтобы было видно, как всё работает.</span><button class="sm" data-act="rm-ex">Убрать примеры</button></div>` : ""}
+  ${rows || `<p class="soft" style="margin:0">В этом месяце записей нет. Добавьте первую в форме выше.</p>`}</section>`;
+}
+
+function catsCard() {
+  return `<section class="card"><h2>Категории</h2><div class="chips">${state.cats.map(c => {
+    const used = state.items.some(i => i.cat === c.n);
+    return `<span class="chip"><i class="dot" style="background:${c.c};margin:0"></i>${esc(c.n)}${used ? "" : `<button data-act="cat-del" data-n="${esc(c.n)}" aria-label="Удалить категорию ${esc(c.n)}">✕</button>`}</span>`;
+  }).join("")}</div>
+  <p class="soft">Категорию можно удалить, пока в ней нет записей.</p>
+  <div class="acts"><input id="cat-new" placeholder="Своя категория" aria-label="Название новой категории" autocomplete="off"><button data-act="cat-add" style="flex:none">Добавить</button></div>
+  <div class="err" style="margin-top:8px">${esc(view.catErr)}</div></section>`;
+}
+
+function csvCard() {
+  return `<section class="card"><h2>Копия записей</h2>
+  <p class="soft" style="margin-top:0">Файл CSV открывается в Excel и Google Таблицах. Так же записи переносятся на другое устройство: скопируйте здесь, вставьте там в поле ниже и нажмите «Восстановить». Доходы за месяцы тоже сохраняются.</p>
+  <div class="acts">${canDownload ? `<button data-act="csv-dl">Скачать CSV</button>` : ""}<button data-act="csv-copy">Скопировать CSV</button></div>
+  <h2 style="margin-top:20px">Восстановить</h2>
+  <label>Текст CSV<textarea id="csv" placeholder="Дата;Название;Сумма;Категория;Оплачено"></textarea></label>
+  <div class="acts" style="margin-top:10px"><button data-act="csv-restore">Восстановить из текста</button></div>
+  <label style="margin-top:12px">Или файл CSV<input type="file" id="csv-file" accept=".csv,text/csv,text/plain" style="padding:12px 14px"></label>
+  <p class="soft" id="csv-msg" aria-live="polite">${esc(view.msg)}</p></section>`;
+}
+
+// ---------- CSV ----------
+// Формат: Дата;Название;Сумма;Категория;Оплачено. «Оплачено»: да / нет. Строка «Доход» хранит доход месяца (пятая колонка «доход»).
+const q = v => { if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; // «=», «+», «-», «@» в начале = формула в Excel: ставим апостроф
+const unq = v => /^'[=+\-@]/.test(v) ? v.slice(1) : v; // обратно при импорте
+function toCsv() {
+  const inc = Object.entries(state.income).map(([ym, a]) => [ym + "-01", "Доход", csvAmount(a), "", "доход"]);
+  const its = state.items.slice().sort((a, b) => a.date.localeCompare(b.date)).map(i => [i.date, i.name, csvAmount(i.amount), i.cat, i.paid ? "да" : "нет"]);
+  return ["Дата;Название;Сумма;Категория;Оплачено", ...[...inc, ...its].map(r => r.map(q).join(";"))].join("\r\n");
+}
+function parseCsv(text) {
+  const rows = []; let row = [], cur = "", inq = false;
+  text = text.replace(/^﻿/, "");
+  for (let k = 0; k < text.length; k++) {
+    const ch = text[k];
+    if (inq) { if (ch === '"') { if (text[k + 1] === '"') { cur += '"'; k++; } else inq = false; } else cur += ch; }
+    else if (ch === '"') inq = true;
+    else if (ch === ";") { row.push(cur); cur = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[k + 1] === "\n") k++; row.push(cur); if (row.some(x => x.trim())) rows.push(row); row = []; cur = ""; }
+    else cur += ch;
+  }
+  row.push(cur); if (row.some(x => x.trim())) rows.push(row);
+  return rows;
+}
+function restore(text) {
+  const rows = parseCsv(text); if (rows[0] && /^дата$/i.test(rows[0][0].trim())) rows.shift();
+  const key = i => [i.date, i.name, i.amount, i.cat].join("|"), have = new Set(state.items.map(key));
+  let added = 0, skipped = 0, bad = 0, inc = 0;
+  for (const r of rows) {
+    const [d0 = "", name0 = "", a = "", cat0 = "", st = ""] = r.map(x => x.trim()), name = unq(name0), cat = unq(cat0), amount = parseAmount(a);
+    const date = /^\d{4}-\d{2}$/.test(d0) ? d0 + "-01" : d0; // дата только с месяцем
+    if (!name || isNaN(amount) || !validDate(date)) { bad++; continue; }
+    if (st.toLowerCase() === "доход") { state.income[ymOf(date)] = amount; if (state.exInc === ymOf(date)) state.exInc = null; inc++; continue; }
+    const paid = !/^(нет|план|оценка)$/i.test(st); // пусто или «да» = оплачено
+    const known = state.cats.find(c => c.n.toLowerCase() === (cat || "Другое").toLowerCase());
+    const item = {id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, amount, date, cat: known ? known.n : (cat || "Другое"), paid};
+    if (have.has(key(item))) { skipped++; continue; }
+    if (!known) state.cats.push({n: item.cat, c: PALETTE[state.cats.length % PALETTE.length]});
+    state.items.push(item); have.add(key(item)); added++;
+  }
+  return "Добавлено: " + added + ", уже были: " + skipped + (inc ? ", доходов: " + inc : "") + (bad ? ", строк с ошибкой: " + bad : "") + ".";
+}
+
+// ---------- действия ----------
+function saveItem() {
+  const name = $("f-name").value.trim(), amountStr = $("f-amount").value, amount = parseAmount(amountStr), date = $("f-date").value.trim(), cat = $("f-cat").value, paid = $("f-paid").checked, errs = [];
+  if (!name) errs.push("Введите название записи.");
+  if (isNaN(amount)) errs.push("Сумма должна быть больше нуля, например 1250 или 1 250,50.");
+  if (!validDate(date)) errs.push("Выберите корректную дату.");
+  const id = view.edit ? view.edit.id : "";
+  view.edit = {id, name, amountStr, date, cat, paid};
+  if (errs.length) { view.errors = errs; render(); return; }
+  const target = id && state.items.find(i => i.id === id);
+  if (target) Object.assign(target, {name, amount, date, cat, paid, ex: false}); // правленый пример уже не пример
+  else state.items.push({id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, amount, date, cat, paid});
+  view.month = ymOf(date); view.edit = null; view.errors = []; view.paidTouched = false; save(); render(); $("f-name").focus();
+}
+function setIncome(v) {
+  v = v.trim();
+  if (!v) { delete state.income[view.month]; view.incErr = ""; }
+  else { const a = parseAmount(v); if (isNaN(a)) { view.incErr = "Доход: число больше нуля, например 60000."; render(); return; } state.income[view.month] = a; view.incErr = ""; }
+  if (state.exInc === view.month) state.exInc = null; // доход изменён вручную, это уже не пример
+  save(); render();
+}
+function addCat() {
+  const n = $("cat-new").value.trim();
+  if (!n) view.catErr = "Введите название категории.";
+  else if (n.length > 30) view.catErr = "Название категории — до 30 знаков.";
+  else if (state.cats.some(c => c.n.toLowerCase() === n.toLowerCase())) view.catErr = "Такая категория уже есть.";
+  else { state.cats.push({n, c: PALETTE[state.cats.length % PALETTE.length]}); view.catErr = ""; save(); }
+  render();
+}
+function copyCsv() {
+  const t = toCsv(), done = ok => { view.msg = ok ? "CSV скопирован. Вставьте его в заметки или письмо." : "Не удалось скопировать автоматически. Текст ниже: выделите и скопируйте вручную."; render(); if (!ok) { $("csv").value = t; $("csv").select(); } };
+  (navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false)).then(done);
+}
+
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-act]"); if (!b) return;
+  const a = b.dataset.act, id = b.dataset.id, item = state.items.find(i => i.id === id);
+  if (!["edit", "save", "cancel"].includes(a)) snapForm();
+  if (a === "mprev") view.month = shiftMonth(view.month, -1);
+  else if (a === "mnext") view.month = shiftMonth(view.month, 1);
+  else if (a === "mnow") view.month = todayYM();
+  else if (a === "save") return saveItem();
+  else if (a === "edit") { view.edit = {id, name: item.name, amountStr: amtStr(item.amount), date: item.date, cat: item.cat, paid: item.paid}; view.errors = []; }
+  else if (a === "cancel") { view.edit = null; view.errors = []; view.paidTouched = false; }
+  else if (a === "pay") item.paid = true;
+  else if (a === "del") view.confirm = id;
+  else if (a === "del-no") view.confirm = null;
+  else if (a === "del-yes") { state.items = state.items.filter(i => i.id !== id); view.confirm = null; }
+  else if (a === "rm-ex") { state.items = state.items.filter(i => !i.ex); if (state.exInc) { delete state.income[state.exInc]; state.exInc = null; } }
+  else if (a === "cat-add") return addCat();
+  else if (a === "cat-del") state.cats = state.cats.filter(c => c.n !== b.dataset.n);
+  else if (a === "csv-copy") return copyCsv();
+  else if (a === "csv-dl") { const u = URL.createObjectURL(new Blob(["﻿" + toCsv()], {type: "text/csv;charset=utf-8"})), l = document.createElement("a"); l.href = u; l.download = "semeinyi-byudzhet-" + todayStr() + ".csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 1500); return; }
+  else if (a === "csv-restore") { const t = $("csv").value; view.msg = t.trim() ? restore(t) : "Вставьте CSV в поле или выберите файл."; }
+  else return;
+  save(); render();
+  if (a === "edit") { $("form").scrollIntoView({behavior: "smooth"}); $("f-name").focus(); }
+});
+document.addEventListener("change", ev => {
+  const id = ev.target.id;
+  if (["cur", "cur-custom", "income", "csv-file"].includes(id)) snapForm();
+  if (id === "cur") {
+    if (ev.target.value === "__o") { view.curOther = true; render(); const c = $("cur-custom"); if (c) c.focus(); }
+    else { view.curOther = false; state.cur = ev.target.value; save(); render(); }
+  } else if (id === "cur-custom") {
+    const v = ev.target.value.trim().replace(/[<>&"']/g, "").slice(0, 6); // свой символ: до 6 знаков
+    if (v) { state.cur = v; view.curOther = false; save(); }
+    render();
+  }
+  else if (id === "income") setIncome(ev.target.value);
+  else if (id === "f-paid") view.paidTouched = true;
+  else if (id === "f-date") { if (!view.paidTouched && !(view.edit && view.edit.id)) $("f-paid").checked = ev.target.value <= todayStr(); } // будущая дата = план
+  else if (id === "csv-file" && ev.target.files[0]) ev.target.files[0].text().then(t => { view.msg = restore(t); save(); render(); });
+});
+document.addEventListener("keydown", ev => { if (ev.key === "Enter" && ["f-name", "f-amount", "f-date"].includes(ev.target.id)) { ev.preventDefault(); saveItem(); } else if (ev.key === "Enter" && ev.target.id === "cat-new") { ev.preventDefault(); addCat(); } });
+
+// ---------- самопроверка ----------
+function selfCheck() {
+  const keep = state, ok = [];
+  state = freshState();
+  for (const ym of [todayYM(), shiftMonth(todayYM(), -1)]) { const m = monthData(ym); ok.push(m.total === sum(m.byCat.map(x => ({amount: x.v}))), m.paid + m.plan === m.total); }
+  const cm = monthData(todayYM()); ok.push(cm.plan === 250000, cm.income === 3000000);
+  ok.push(parseAmount("1 250,50") === 125050, parseAmount("1250.5") === 125050, parseAmount("1250") === 125000, isNaN(parseAmount("0")), isNaN(parseAmount("abc")), isNaN(parseAmount("-5")));
+  ok.push(validDate("2026-02-28"), !validDate("2026-02-30"), !validDate("2026-13-01"), !validDate(""));
+  const csv = toCsv(); state.items = []; state.income = {}; restore(csv); const n1 = state.items.length, p1 = state.items.filter(i => !i.paid).length; restore(csv);
+  ok.push(n1 === 7, state.items.length === 7, p1 === 1, state.income[todayYM()] === 3000000);
+  state = keep; const pass = ok.every(Boolean); console[pass ? "log" : "error"]("selfCheck", pass ? "OK" : JSON.stringify(ok)); return pass;
+}
+
+state = load(); probeStorage(); selfCheck(); render();
+</script>
+
+<script>if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+</html>
