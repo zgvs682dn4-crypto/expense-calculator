@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-24oXwCjJzqLai1M7rJU1Z6LR0KW4ngjm7tZCK9DNBRc=' 'sha256-Ty05PIXXqK1h5gx9j/ewwVrYlz+3ZuEhOGuC0LuBi0E='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jDleTnU+vbqRGkSouaILf0XIn5E0MLABPiqtP3591us=' 'sha256-Ty05PIXXqK1h5gx9j/ewwVrYlz+3ZuEhOGuC0LuBi0E='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1f7a74">
@@ -464,22 +464,33 @@ const pristine = s => { const f = freshState(); return !s.items.some(i => !i.ex)
 const syncSave = () => { sync.dirty = syncDirty; try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {} }; // dirty хранится: неотправленная правка переживёт перезапуск
 const syncLink = () => location.origin + location.pathname + "#sync=" + b64u(JSON.stringify({u: sync.url, k: sync.key}));
 function loadSync() { try { const x = JSON.parse(localStorage.getItem(SYNC_KEY)); if (x && SYNC_RE.test(x.url) && KEY_RE.test(x.key)) return x; } catch (e) {} return null; }
+function connectByLink(tok) { // общий разбор ссылки входа: из адресной строки (#sync=…) и из поля «Вставить ссылку входа»; true, если подключили
+  const bad = () => { view.syncOpen = true; view.syncMsg = "Ссылка входа повреждена: в ней не хватает знаков или есть лишние (так бывает при пересылке). Скопируйте её заново на устройстве, где синхронизация уже подключена: «Скопировать ссылку входа»."; return false; };
+  if (!/^[\w-]+$/.test(tok)) return bad();
+  try {
+    const o = JSON.parse(unb64u(tok));
+    if (!(SYNC_RE.test(o.u) && KEY_RE.test(o.k))) return bad();
+    view.syncOpen = true;
+    if (sync && sync.url === o.u && sync.key === o.k) return true;
+    // чужая ссылка могла бы забрать ваши данные в чужое хранилище: если есть что терять, спрашиваем (на чистом устройстве, например у помощника, подключаем сразу, но с плашкой «Это ваше хранилище?»)
+    const ask = !!sync || !pristine(state);
+    if (ask && !confirm("Ссылка входа подключит это приложение к другому хранилищу Google" + (pristine(state) ? "" : ", и данные этого устройства могут уйти туда") + ". Подключайтесь только по ссылке, которую вы сами получили у владельца хранилища. Продолжить?")) { view.syncMsg = "Ссылка входа не применена."; return false; }
+    sync = {url: o.u, key: o.k, rev: null}; if (!ask) sync.fresh = true; syncSave(); try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} view.syncMsg = "Подключено по ссылке входа."; view.syncFail = ""; view.syncText = null;
+    return true;
+  } catch (e) { return bad(); }
+}
 function syncFromHash() { // ссылка входа: адрес и ключ лежат после #, на сервер сайта они не уходят
   if (!location.hash.startsWith("#sync=")) return;
-  const m = /^#sync=([\w-]+)$/.exec(location.hash);
+  const tok = location.hash.slice(6);
   try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
-  const bad = () => { view.syncOpen = true; view.syncMsg = "Ссылка входа повреждена: в ней не хватает знаков или есть лишние (так бывает при пересылке). Скопируйте её заново на устройстве, где синхронизация уже подключена: «Скопировать ссылку входа»."; };
-  if (!m) return bad();
-  try {
-    const o = JSON.parse(unb64u(m[1]));
-    if (!(SYNC_RE.test(o.u) && KEY_RE.test(o.k))) return bad();
-    if (!(sync && sync.url === o.u && sync.key === o.k)) {
-      // чужая ссылка могла бы забрать ваши данные в чужое хранилище: если есть что терять, спрашиваем (на чистом устройстве, например у помощника, подключаем сразу, но с плашкой «Это ваше хранилище?»)
-      const ask = !!sync || !pristine(state);
-      if (ask && !confirm("Ссылка входа подключит это приложение к другому хранилищу Google" + (pristine(state) ? "" : ", и данные этого устройства могут уйти туда") + ". Подключайтесь только по ссылке, которую вы сами получили у владельца хранилища. Продолжить?")) { view.syncMsg = "Ссылка входа не применена."; return; }
-      sync = {url: o.u, key: o.k, rev: null}; if (!ask) sync.fresh = true; syncSave(); try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} view.syncMsg = "Подключено по ссылке входа.";
-    }
-  } catch (e) { bad(); }
+  connectByLink(tok);
+}
+function syncPaste() { // ссылка входа, вставленная в поле: нужна там, где ссылку не открыть (значок на экране «Домой» на iPhone, облачный браузер)
+  const raw = $("sync-link-in").value.trim(), i = raw.indexOf("#sync="), tok = (i >= 0 ? raw.slice(i + 6) : raw.replace(/^sync=/, "")).trim();
+  view.syncOpen = true;
+  if (!raw) { view.syncMsg = "Вставьте ссылку входа в поле."; render(); return; }
+  const ok = connectByLink(tok); render();
+  if (ok) return syncNow();
 }
 async function syncCall(body) {
   const r = await fetch(body ? sync.url : sync.url + "?key=" + encodeURIComponent(sync.key), Object.assign({signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined},
@@ -596,7 +607,8 @@ function syncCard() {
   <li><b>Вставьте адрес сюда.</b><div class="form"><label>Адрес скрипта<input id="sync-url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(view.syncUrl || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
   <label>Ключ (подставится сам)<input id="sync-key" placeholder="появится после копирования кода" value="${esc(view.syncKey || readDraft())}" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
   <div class="acts" style="margin-top:12px"><button class="pri" data-act="sync-connect">Подключить</button></div></li></ol>${txt}
-  <p class="soft">На втором устройстве хватит ссылки входа: на подключённом нажмите «Скопировать ссылку входа» и откройте её там.</p>` + tail;
+  <div class="upd" style="margin-top:16px"><b>Уже есть ссылка входа?</b> Если хранилище уже настроено (на другом устройстве или у помощника), шаги выше не нужны: вставьте ссылку сюда.<div class="form"><label>Ссылка входа<input id="sync-link-in" placeholder="…#sync=…" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div><div class="acts" style="margin-top:12px"><button class="pri" data-act="sync-paste">Подключить по ссылке</button></div></div>
+  <p class="soft">Ссылку входа можно просто открыть на втором устройстве. Если она не открывается (значок на экране «Домой», облачный браузер), вставьте её в поле выше. Взять её можно на подключённом устройстве: «Скопировать ссылку входа».</p>` + tail;
   const idTail = esc(sync.url.replace(/\/exec$/, "").slice(-6)), lc = c ? briefText(brief(c.data)) : "", ll = briefText(brief(state));
   return head + `<p class="soft" style="margin-top:12px" id="sync-status">${esc(syncStatus())}</p>
   ${msg}
@@ -672,6 +684,7 @@ document.addEventListener("click", ev => {
   else if (a === "sync-code") return syncCode();
   else if (a === "sync-prompt") return syncPrompt();
   else if (a === "sync-connect") return syncConnect();
+  else if (a === "sync-paste") return syncPaste();
   else if (a === "sync-now") { view.syncMsg = ""; render(); return syncNow(); }
   else if (a === "sync-link") return syncCopyLink();
   else if (a === "sync-off") { sync = null; syncDirty = false; try { localStorage.removeItem(SYNC_KEY); } catch (e) {} view.syncMsg = "Отключено. Данные на этом устройстве остались."; view.syncText = null; view.addrEdit = false; view.scriptOld = false; view.keyBad = false; view.syncAt = ""; render(); return; }
