@@ -87,6 +87,14 @@ label.cur input{width:6.5em;min-height:44px}
 .notice span{flex:1;min-width:200px}
 .flash{color:var(--ok);font-size:15px;margin:0 0 10px;overflow-wrap:anywhere}
 .foot{text-align:center;margin:0}
+a.btn{display:inline-flex;align-items:center;min-height:52px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--chip);color:var(--ink);font-weight:500;text-decoration:none}
+a.btn:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.steps{margin:12px 0 0;padding-left:22px;display:grid;gap:14px;overflow-wrap:anywhere}
+.steps li::marker{font-weight:600;color:var(--soft)}
+.steps li>.acts,#sync-msg:empty{display:none}
+.steps li>.form{margin-top:8px}
+.steps li>.form{grid-template-columns:minmax(0,1fr)}
+.upd{margin-top:12px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);overflow-wrap:anywhere}
 button.ghost{background:transparent;border-color:transparent;color:var(--soft)}
 button.ghost.danger{color:var(--bad)}
 summary{cursor:pointer;font-size:17px;font-weight:600;min-height:44px;display:flex;align-items:center}
@@ -342,6 +350,17 @@ function restore(text) {
 // Запись идёт с базовой версией; если на сервере уже новее (правили на другом устройстве), загружается серверная, а локальная правка откладывается в копию.
 const SYNC_KEY = KEY + "-sync", SYNC_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+\/|macros\/)s\/[\w-]+\/exec$/, KEY_RE = /^[\w-]{16,128}$/;
 let sync = null, syncBusy = false, syncDirty = false, syncTimer = null;
+/*EMBED:START*/
+let SCRIPT_VER = 1; // версия скрипта из Code.gs: у кого скрипт старее, тому приложение подскажет обновить код
+const CODE_GS = "// Хранилище для «Семейного бюджета» в вашем Google-аккаунте (Google Apps Script).\n// Хранит один JSON с данными приложения. Читать и писать можно только с ключом SECRET.\n// Версия rev растёт при каждой записи; запись с устаревшей версией отклоняется (conflict), приложение тогда загружает свежую.\n\nconst SECRET = \"ВСТАВЬТЕ_КЛЮЧ_ИЗ_ПРИЛОЖЕНИЯ\"; // приложение подставляет ключ само (кнопка «Скопировать код скрипта»); руками менять не нужно\nconst VERSION = 1;           // версия скрипта: приложение сверяет её и подсказывает, когда пора обновить код\nconst CHUNK = 3000;          // знаков в одном свойстве (лимит свойства 9 КБ, кириллица 2 байта на знак)\nconst MAX_CHARS = 200000;    // потолок данных: около 1500 записей; общий лимит свойств скрипта 500 КБ\n\nfunction out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }\nfunction allowed_(key) { return SECRET.indexOf(\"ВСТАВЬТЕ\") !== 0 && typeof key === \"string\" && key === SECRET; }\nfunction read_() {\n  const p = PropertiesService.getScriptProperties(), n = Number(p.getProperty(\"n\")) || 0;\n  let s = \"\"; for (let i = 0; i < n; i++) s += p.getProperty(\"c\" + i) || \"\";\n  return {rev: Number(p.getProperty(\"rev\")) || 0, data: s ? JSON.parse(s) : null};\n}\n\nfunction doGet(e) {\n  if (!allowed_(e && e.parameter && e.parameter.key)) return out_({ok: false, error: \"key\"});\n  const r = read_();\n  return out_({ok: true, ver: VERSION, rev: r.rev, data: r.data});\n}\n\nfunction doPost(e) {\n  let b;\n  try { b = JSON.parse(e.postData.contents); } catch (err) { return out_({ok: false, error: \"bad-request\"}); }\n  if (!allowed_(b.key)) return out_({ok: false, error: \"key\"});\n  if (!b.data || typeof b.data !== \"object\") return out_({ok: false, error: \"bad-request\"});\n  const lock = LockService.getScriptLock();\n  lock.waitLock(10000);\n  try {\n    const p = PropertiesService.getScriptProperties(), rev = Number(p.getProperty(\"rev\")) || 0;\n    if (b.baseRev !== rev) return out_({ok: false, error: \"conflict\", rev, data: read_().data});\n    const s = JSON.stringify(b.data);\n    if (s.length > MAX_CHARS) return out_({ok: false, error: \"too-big\"});\n    const n = Math.ceil(s.length / CHUNK), old = Number(p.getProperty(\"n\")) || 0, props = {rev: String(rev + 1), n: String(n)};\n    for (let i = 0; i < n; i++) props[\"c\" + i] = s.slice(i * CHUNK, (i + 1) * CHUNK);\n    p.setProperties(props);\n    for (let i = n; i < old; i++) p.deleteProperty(\"c\" + i);\n    return out_({ok: true, ver: VERSION, rev: rev + 1});\n  } finally { lock.releaseLock(); }\n}\n";
+const AGENT_PROMPT = "## Роль и контекст\nТы мой личный помощник по учёту денег. Все записи ты ведёшь в моём приложении «Семейный бюджет». Его данные лежат в моём общем хранилище, поэтому то, что ты вносишь, я сразу вижу в своём приложении на телефоне, и наоборот: то, что я вношу сам, видишь ты.\n\nСсылка входа: {{ССЫЛКА_ВХОДА}}\n\nРаботай в приложении сам, как человек: открывай страницу в браузере, нажимай кнопки, заполняй поля. Никаких других таблиц и заметок не веди, источник правды — приложение. Валюта и язык: бери валюту, выбранную в шапке приложения, и пиши мне на том языке, на котором пишу я.\n\n## Как устроено приложение\n- Вверху месяц (стрелки ← →), «Потрачено», поле «Доход за месяц», «Остаток сейчас» и «После всех платежей».\n- Форма «Новая запись»: Название, Сумма, Дата, Категория, галочка «Оплачено». Без галочки запись считается планом на будущее.\n- Ниже: список записей месяца (у каждой «Оплачено», «Изменить», «Удалить»), «По категориям», «Динамика по месяцам» (график доходов и расходов, остаток и накопления), «Категории», «Синхронизация с Google».\n- Раздел «Синхронизация с Google» показывает состояние: «Подключено, синхронизировано в ЧЧ:ММ». Правка уходит в хранилище примерно через секунду.\n\n## Задача\nВносить мои траты и доходы по тому, что я пришлю: надиктованные суммы, фото или текст чеков, расчётный лист. Делать всё, что умеет приложение: добавлять и менять записи, отмечать план оплаченным, вносить доход месяца, заводить категории, показывать мне графики.\n\nВ начале каждой сессии:\n1. Открой ссылку входа. Приложение подключится к хранилищу само, адрес в строке после этого очистится.\n2. Раскрой «Синхронизация с Google» и убедись, что там «Подключено» без ошибки. Если там ошибка, вопрос «Какие оставить?» или данных нет вообще, остановись и напиши мне, что именно ты видишь. Сам ничего не выбирай и не отключай.\n3. Скажи, сколько записей за текущий месяц и каков остаток после всех платежей.\n\nКогда я присылаю трату:\n1. Определи название (коротко, например «Продукты»), сумму, дату и категорию. Дата не названа — сегодня. Будущая дата — это план, галочку «Оплачено» не ставь.\n2. Если не хватает суммы, даты или категории и угадать нельзя, задай один короткий вопрос. Не гадай там, где речь о деньгах.\n3. Категории бери из существующих. Новую заводи, только если ни одна не подходит, и скажи мне.\n4. Нажми «Добавить», проверь, что запись появилась в списке нужного месяца и итог месяца изменился ровно на эту сумму.\n5. Подожди 3 секунды и убедись, что в «Синхронизация с Google» время обновилось. Только после этого закрывай страницу.\n\nКогда я присылаю расчётный лист:\n1. Вноси только сумму «на руки» (чистая выплата) как «Доход за месяц» за тот месяц, за который она начислена. Валовую сумму, налоги и вычеты как расход не заводи.\n2. Номера документов и счетов, адреса и другие личные данные из листа не переписывай и не повторяй в чате.\n\nЕсли запись уже есть (та же дата, название и сумма), не добавляй дубль, а спроси меня.\n\n## Требования\n- Удалять записи и категории и менять валюту можно только по моему прямому слову. Перед удалением назови, что именно удаляешь.\n- Суммы пиши так, как показывает приложение.\n- В разделе синхронизации не нажимай «Скопировать код скрипта», «Подключить», «Отключить» и «Взять из хранилища / Отправить с этого устройства». Ссылку входа никому не показывай и не повторяй в чате.\n- Итоги бери с экрана приложения, не считай в уме вместо него.\n- Работай только в этом приложении. Данные не публикуй и не загружай в другие сервисы.\n- Пиши коротко и по делу.\n\n## Формат ответа\nПосле каждой операции одна строка: `Добавлено: <название> — <сумма>, <дата>, <категория>, <оплачено/план>`, строка итога месяца `<месяц>: доход …, расходы …, остаток после всех платежей …` и скриншот экрана с итогом месяца и списком записей. Если что-то не получилось, напиши, что именно ты нажал и что увидел.\n\nКогда я пишу «покажи» или «итог», пришли скриншот разделов «Динамика по месяцам» и «По категориям» и два-три вывода: где расходы выросли и что можно сократить. Без советов по инвестициям.\n\n## Готово, когда\nКаждая названная мной трата и каждый доход видны в списке приложения, итоги месяца совпадают с моими числами, в разделе синхронизации свежее время, а мне пришёл скриншот.\n";
+/*EMBED:END*/
+
+const DRAFT_KEY = SYNC_KEY + "-draft", PH = '"ВСТАВЬТЕ_КЛЮЧ_ИЗ_ПРИЛОЖЕНИЯ"';
+const codeFor = k => CODE_GS.replace(PH, () => JSON.stringify(k)); // ключ вставляется в код при копировании: руками править скрипт не нужно
+const readDraft = () => { try { const k = localStorage.getItem(DRAFT_KEY); return KEY_RE.test(k) ? k : ""; } catch (e) { return ""; } }; // придуманный ключ переживает перезагрузку страницы, пока идёт настройка в Google
+const toMsg = () => { const m = $("sync-msg"); if (m) { m.focus({preventScroll: true}); m.scrollIntoView({block: "nearest"}); } }; // после перерисовки возвращаем фокус к подтверждению: оно слышно скринридеру и видно на телефоне
+const copyText = (t, done) => (navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false)).then(done);
 const b64u = s => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = s => atob(s.replace(/-/g, "+").replace(/_/g, "/"));
 const genKey = () => { const a = new Uint8Array(24); crypto.getRandomValues(a); return b64u(String.fromCharCode(...a)); }; // 32 знака
@@ -354,7 +373,11 @@ function syncFromHash() { // ссылка входа: адрес и ключ л�
   try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
   try {
     const o = JSON.parse(unb64u(m[1]));
-    if (SYNC_RE.test(o.u) && KEY_RE.test(o.k) && !(sync && sync.url === o.u && sync.key === o.k)) { sync = {url: o.u, key: o.k, rev: null}; syncSave(); view.syncMsg = "Подключено по ссылке входа."; }
+    if (SYNC_RE.test(o.u) && KEY_RE.test(o.k) && !(sync && sync.url === o.u && sync.key === o.k)) {
+      // чужая ссылка могла бы забрать ваши данные в чужое хранилище: если есть что терять, спрашиваем (на чистом устройстве, например у помощника, подключаем сразу)
+      if ((sync || !pristine(state)) && !confirm("Ссылка входа подключит это приложение к другому хранилищу Google" + (pristine(state) ? "" : ", и данные этого устройства могут уйти туда") + ". Подключайтесь только по ссылке, которую вы сами получили у владельца хранилища. Продолжить?")) { view.syncMsg = "Ссылка входа не применена."; return; }
+      sync = {url: o.u, key: o.k, rev: null}; syncSave(); try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} view.syncMsg = "Подключено по ссылке входа.";
+    }
   } catch (e) {}
 }
 async function syncCall(body) {
@@ -380,28 +403,46 @@ async function syncPush(baseRev) {
 async function syncNow() {
   if (!sync || syncBusy || view.syncChoice) return;
   syncBusy = true; clearTimeout(syncTimer);
-  let res = {};
+  let res = {}, reached = false;
+  const sig = () => [!!view.scriptOld, !!view.keyBad].join(), was = sig();
   try {
     const r = await syncCall();
+    view.keyBad = !r.ok && r.error === "key"; // ключ приложения не тот, что в скрипте: покажем кнопку «Скопировать новый код» с ключом этого устройства
     if (!r.ok) throw new Error(syncErr(r));
+    reached = true; // чтение удалось: адрес и доступ «Все» в порядке, дальнейшие сбои — не из-за них
+    view.scriptOld = (r.ver || 1) < SCRIPT_VER; // скрипт без номера = версия 1
     if (!r.data) { if (!pristine(state)) res = await syncPush(r.rev); else { sync.rev = r.rev; syncSave(); } } // хранилище пусто
     else if (sync.rev == null && !pristine(state)) { view.syncChoice = {rev: r.rev, data: r.data, n: Array.isArray(r.data.items) ? r.data.items.length : 0}; view.syncOpen = true; res = {changed: true}; } // данные и тут, и там: спросим
     else if (r.rev !== sync.rev) res = {note: applyRemote(r.data, r.rev), changed: true}; // на сервере новее
     else if (syncDirty) res = await syncPush(r.rev);
     view.syncAt = new Date().toLocaleTimeString("ru-RU", {hour: "2-digit", minute: "2-digit"}); view.syncFail = "";
     if (res.note) view.syncMsg = res.note;
-  } catch (e) { view.syncFail = e.name === "TypeError" || e.name === "AbortError" ? "Нет связи, повторю позже." : e.message; }
+  } catch (e) {
+    const net = e.name === "TypeError" || e.name === "AbortError", first = sync.rev == null && !reached; // net/SyntaxError на самом первом подключении почти всегда значит «доступ не Все» или неверный адрес
+    view.syncFail = first && (net || e.name === "SyntaxError") ? "Не удалось связаться со скриптом. Проверьте адрес и что в развёртывании стоит «У кого есть доступ: Все»." : net ? "Нет связи, повторю позже." : e.name === "SyntaxError" ? "Скрипт ответил не так, как ожидалось. Обновите развёртывание: «Версия: Новая версия»." : e.message;
+  }
   syncBusy = false;
-  if (res.changed || res.note) render(); else { const el = $("sync-status"); if (el) el.textContent = syncStatus(); }
+  if (res.changed || res.note || sig() !== was) render(); else { const el = $("sync-status"); if (el) el.textContent = syncStatus(); }
 }
 const syncStatus = () => view.syncFail ? view.syncFail : view.syncAt ? "Подключено, синхронизировано в " + view.syncAt + "." : "Подключено.";
-function syncGen() { view.syncUrl = $("sync-url").value; view.syncKey = genKey(); view.syncMsg = "Ключ придуман. Вставьте его в скрипт (строка SECRET) и оставьте здесь."; view.syncOpen = true; render(); }
+function syncCode() { // «Скопировать код скрипта» (при настройке) и «Скопировать новый код» (при обновлении, ключ подключения сохраняется)
+  const u = $("sync-url"), f = $("sync-key"), typed = f ? f.value.trim() : "";
+  if (u) view.syncUrl = u.value;
+  const k = sync ? sync.key : KEY_RE.test(typed) ? typed : readDraft() || genKey(), swapped = !sync && typed && !KEY_RE.test(typed) ? "Введённый ключ не подошёл (нужно 16–128 знаков: латиница, цифры, - и _), поэтому взят новый. " : "";
+  if (!sync) { view.syncKey = k; try { localStorage.setItem(DRAFT_KEY, k); } catch (e) {} }
+  const t = codeFor(k);
+  copyText(t, ok => { view.syncOpen = true; view.syncMsg = swapped + (ok ? "Код скопирован, ключ уже внутри. Вставьте его в Google Apps Script." : "Не удалось скопировать автоматически. Код ниже: выделите всё и скопируйте."); view.syncText = ok ? null : {label: "Код скрипта", text: t}; render(); toMsg(); });
+}
+function syncPrompt() {
+  const t = AGENT_PROMPT.split("{{ССЫЛКА_ВХОДА}}").join(syncLink());
+  copyText(t, ok => { view.syncMsg = ok ? "Промпт скопирован. В нём ваша ссылка входа: вставляйте его только в чат с помощником." : "Не удалось скопировать автоматически. Текст ниже: выделите всё и скопируйте."; view.syncText = ok ? null : {label: "Промпт для ChatGPT", text: t}; render(); toMsg(); });
+}
 function syncConnect() {
   const url = $("sync-url").value.trim(), key = $("sync-key").value.trim();
   view.syncUrl = url; view.syncKey = key; view.syncOpen = true;
   if (!SYNC_RE.test(url)) view.syncMsg = "Адрес скрипта начинается с https://script.google.com/ и заканчивается на /exec.";
   else if (!KEY_RE.test(key)) view.syncMsg = "Ключ: от 16 до 128 знаков, латинские буквы, цифры, - и _.";
-  else { sync = {url, key, rev: null}; syncSave(); view.syncUrl = view.syncKey = ""; view.syncMsg = ""; view.syncFail = ""; render(); return syncNow(); }
+  else { sync = {url, key, rev: null}; syncSave(); try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} view.syncUrl = view.syncKey = ""; view.syncMsg = ""; view.syncFail = ""; view.syncText = null; render(); return syncNow(); }
   render();
 }
 function syncCopyLink() {
@@ -409,16 +450,25 @@ function syncCopyLink() {
   (navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false)).then(done);
 }
 function syncCard() {
-  const c = view.syncChoice, head = `<section class="card"><details id="sync-box" ${view.syncOpen ? "open" : ""}><summary>Синхронизация с Google</summary>`, msg = `<p class="soft" id="sync-msg" aria-live="polite">${esc(view.syncMsg || "")}</p></details></section>`;
-  if (!sync) return head + `<p class="soft" style="margin-top:12px">Общее хранилище в вашем Google-аккаунте: записи одинаковы на телефоне, компьютере и у помощника, которому вы дали ссылку входа. Нужен свой скрипт Google, его выдаёт владелец приложения.</p>
-  <div class="form"><label>Адрес скрипта<input id="sync-url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(view.syncUrl || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-  <label>Ключ<input id="sync-key" value="${esc(view.syncKey || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
-  <div class="acts" style="margin-top:12px"><button data-act="sync-gen">Придумать ключ</button><button class="pri" data-act="sync-connect">Подключить</button></div>` + msg;
+  const c = view.syncChoice, head = `<section class="card"><details id="sync-box" ${view.syncOpen ? "open" : ""}><summary>Синхронизация с Google</summary>`, msg = `<p class="soft" id="sync-msg" role="status" tabindex="-1">${esc(view.syncMsg || "")}</p>`, tail = "</details></section>";
+  const txt = view.syncText ? `<label style="margin-top:12px">${esc(view.syncText.label)}<textarea id="sync-text" readonly>${esc(view.syncText.text)}</textarea></label>` : "";
+  if (!sync) return head + `<p class="soft" style="margin-top:12px">Общее хранилище в вашем Google-аккаунте: записи одинаковы на телефоне, компьютере и у помощника (например, ChatGPT), которому вы дадите ссылку входа. Настройка один раз, минут пять.</p>
+  ${msg}
+  <ol class="steps">
+  <li><b>Скопируйте код скрипта.</b> Ключ доступа уже внутри.<div class="acts"><button class="pri" data-act="sync-code">Скопировать код скрипта</button><a class="btn" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Открыть Google Apps Script</a></div></li>
+  <li><b>Разверните его у себя.</b> В «Новый проект» выделите всё, вставьте код, сохраните. Дальше «Начать развёртывание» → «Новое развёртывание» → тип «Веб-приложение», «Запуск от имени: я», «У кого есть доступ: Все» → «Начать развёртывание». Разрешите доступ (для вашего скрипта Google покажет «Дополнительно» → «Перейти на страницу…») и скопируйте адрес, который оканчивается на /exec.</li>
+  <li><b>Вставьте адрес сюда.</b><div class="form"><label>Адрес скрипта<input id="sync-url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(view.syncUrl || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Ключ (подставится сам)<input id="sync-key" placeholder="появится после копирования кода" value="${esc(view.syncKey || readDraft())}" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
+  <div class="acts" style="margin-top:12px"><button class="pri" data-act="sync-connect">Подключить</button></div></li></ol>${txt}
+  <p class="soft">На втором устройстве хватит ссылки входа: на подключённом нажмите «Скопировать ссылку входа» и откройте её там.</p>` + tail;
   return head + `<p class="soft" style="margin-top:12px" id="sync-status">${esc(syncStatus())}</p>
+  ${msg}
   ${c ? `<p style="margin:12px 0 8px">В хранилище уже есть данные (записей: ${c.n}), и на этом устройстве тоже. Какие оставить?</p><div class="acts"><button data-act="sync-take">Взять из хранилища</button><button data-act="sync-send">Отправить с этого устройства</button></div>`
-  : `<div class="acts" style="margin-top:12px"><button data-act="sync-now">Синхронизировать</button><button data-act="sync-link">Скопировать ссылку входа</button><button class="danger" data-act="sync-off">Отключить</button></div>`}
+  : `<div class="acts" style="margin-top:12px"><button data-act="sync-now">Синхронизировать</button><button data-act="sync-link">Скопировать ссылку входа</button><button data-act="sync-prompt">Скопировать промпт для ChatGPT</button><button class="danger" data-act="sync-off">Отключить</button></div>`}
+  ${view.keyBad || view.scriptOld ? `<div class="upd"><b>${view.keyBad ? "Ключ этого устройства не совпадает с ключом в скрипте." : "Есть новая версия скрипта хранилища."}</b> ${view.keyBad ? "Нажмите «Скопировать новый код» (в нём ключ этого устройства)" : "Всё продолжает работать, обновите, когда будет минутка: нажмите «Скопировать новый код» (ключ сохранится)"}, в Google Apps Script замените код и сохраните, затем «Начать развёртывание» → «Управление развёртываниями» → карандаш → «Версия: Новая версия» → «Развернуть». Адрес не изменится.<div class="acts" style="margin-top:8px"><button data-act="sync-code">Скопировать новый код</button></div></div>` : ""}
+  ${txt}
   ${view.syncLinkText ? `<label style="margin-top:12px">Ссылка входа<input id="sync-link" readonly value="${esc(view.syncLinkText)}"></label>` : ""}
-  <p class="soft">Ссылка входа открывает все ваши данные, никому её не показывайте.</p>` + msg;
+  <p class="soft">Ссылка входа открывает все ваши данные, никому её не показывайте.</p>` + tail;
 }
 
 // ---------- действия ----------
@@ -473,11 +523,12 @@ document.addEventListener("click", ev => {
   else if (a === "rm-ex") { state.items = state.items.filter(i => !i.ex); if (state.exInc) { delete state.income[state.exInc]; state.exInc = null; } }
   else if (a === "cat-add") return addCat();
   else if (a === "cat-del") state.cats = state.cats.filter(c => c.n !== b.dataset.n);
-  else if (a === "sync-gen") return syncGen();
+  else if (a === "sync-code") return syncCode();
+  else if (a === "sync-prompt") return syncPrompt();
   else if (a === "sync-connect") return syncConnect();
   else if (a === "sync-now") { view.syncMsg = ""; render(); return syncNow(); }
   else if (a === "sync-link") return syncCopyLink();
-  else if (a === "sync-off") { sync = null; syncDirty = false; try { localStorage.removeItem(SYNC_KEY); } catch (e) {} view.syncMsg = "Отключено. Данные на этом устройстве остались."; view.syncLinkText = ""; view.syncAt = ""; render(); return; }
+  else if (a === "sync-off") { sync = null; syncDirty = false; try { localStorage.removeItem(SYNC_KEY); } catch (e) {} view.syncMsg = "Отключено. Данные на этом устройстве остались."; view.syncLinkText = ""; view.syncText = null; view.scriptOld = false; view.keyBad = false; view.syncAt = ""; render(); return; }
   else if (a === "sync-take") { const c = view.syncChoice; view.syncChoice = null; view.syncMsg = applyRemote(c.data, c.rev) || "Загружены данные из хранилища, прежние данные этого устройства сохранены в копии браузера."; render(); return; }
   else if (a === "sync-send") { const c = view.syncChoice; view.syncChoice = null; sync.rev = c.rev; syncDirty = true; syncSave(); render(); return syncNow(); }
   else if (a === "csv-copy") return copyCsv();
