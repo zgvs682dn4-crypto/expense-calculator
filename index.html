@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jDleTnU+vbqRGkSouaILf0XIn5E0MLABPiqtP3591us=' 'sha256-Ty05PIXXqK1h5gx9j/ewwVrYlz+3ZuEhOGuC0LuBi0E='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Yr5yUh40B644p2tKPEUDeWKzrJpZu9tPScPFV3EFUy4=' 'sha256-Ty05PIXXqK1h5gx9j/ewwVrYlz+3ZuEhOGuC0LuBi0E='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1f7a74">
@@ -76,8 +76,9 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;accent-color:va
 .chart .base{stroke:var(--line);stroke-width:1}
 .chart .i{fill:var(--ok)}.chart .e{fill:var(--bad)}
 .legend{display:flex;gap:4px 16px;flex-wrap:wrap;margin-bottom:8px}
-.chip{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 6px 4px 12px;font-size:15px;min-height:44px}
-.chip button{min-height:32px;padding:0 10px;font-size:14px}
+.chip{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:99px;padding:4px 16px;font-size:15px;min-height:44px}
+.chip.x{padding-right:6px}
+.chip button{min-height:32px;min-width:32px;padding:0;border-radius:50%;font-size:14px;line-height:1;flex:none}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .top select{width:auto;min-width:84px}
 .top h1{margin:0}
@@ -334,7 +335,7 @@ function listCard(md) {
 function catsCard() {
   return `<section class="card"><h2>Категории</h2><div class="chips">${state.cats.map(c => {
     const used = state.items.some(i => i.cat === c.n);
-    return `<span class="chip"><i class="dot" style="background:${cc(c.c)};margin:0"></i>${esc(c.n)}${used ? "" : `<button data-act="cat-del" data-n="${esc(c.n)}" aria-label="Удалить категорию ${esc(c.n)}">✕</button>`}</span>`;
+    return `<span class="chip${used ? "" : " x"}"><i class="dot" style="background:${cc(c.c)};margin:0"></i>${esc(c.n)}${used ? "" : `<button data-act="cat-del" data-n="${esc(c.n)}" aria-label="Удалить категорию ${esc(c.n)}">✕</button>`}</span>`;
   }).join("")}</div>
   <p class="soft">Категорию можно удалить, пока в ней нет записей.</p>
   <div class="acts"><input id="cat-new" placeholder="Своя категория" aria-label="Название новой категории" autocomplete="off"><button data-act="cat-add" style="flex:none">Добавить</button></div>
