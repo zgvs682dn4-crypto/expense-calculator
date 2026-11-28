@@ -145,26 +145,30 @@ function freshState() {
     ],
   };
 }
+// Проверяет и чистит данные из хранилища браузера или из Google; null, если это не данные приложения
+function normalize(s) {
+  if (!(s && Array.isArray(s.items) && Array.isArray(s.cats))) return null;
+  s.income = s.income && typeof s.income === "object" ? s.income : {};
+  s.items = s.items.filter(i => i && typeof i === "object" && Number.isFinite(i.amount) && ["name", "date", "cat"].every(k => typeof i[k] === "string"));
+  s.items.forEach(i => { if (typeof i.paid !== "boolean") i.paid = true; }); // старые записи считаются оплаченными
+  s.cats = s.cats.filter(c => c && typeof c.n === "string" && typeof c.c === "string");
+  if (!s.cats.length) s.cats = freshState().cats;
+  s.cur = String(s.cur || "₽").replace(/[<>&"']/g, "").slice(0, 6) || "₽";
+  return s;
+}
 function load() {
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { storageOk = false; }
   if (raw) {
-    try {
-      const s = JSON.parse(raw);
-      if (s && Array.isArray(s.items) && Array.isArray(s.cats)) {
-        s.income = s.income || {};
-        s.items = s.items.filter(i => i && typeof i === "object" && Number.isFinite(i.amount));
-        s.items.forEach(i => { if (typeof i.paid !== "boolean") i.paid = true; }); // старые записи считаются оплаченными
-        if (!s.cats.length) s.cats = freshState().cats;
-        s.cur = String(s.cur || "₽").replace(/[<>&"']/g, "").slice(0, 6) || "₽";
-        return s;
-      }
-    } catch (e) {}
+    try { const s = normalize(JSON.parse(raw)); if (s) return s; } catch (e) {}
     try { localStorage.setItem(KEY + "-broken", raw); } catch (e) {} // копия: save() перезапишет основной ключ
   }
   return freshState();
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { storageOk = false; } }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { storageOk = false; }
+  if (sync) { syncDirty = true; syncSave(); clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1200); } // отправка в Google через секунду после правки
+}
 function probeStorage() { try { localStorage.setItem(KEY + "-t", "1"); localStorage.removeItem(KEY + "-t"); } catch (e) { storageOk = false; } }
 const color = n => (state.cats.find(c => c.n === n) || {c: "#7a8a99"}).c;
 
@@ -191,8 +195,8 @@ function render() {
     `<div class="top"><h1>Семейный бюджет</h1><label class="cur">Валюта<select id="cur">${CURS.map(c => `<option ${c === state.cur && !view.curOther ? "selected" : ""}>${c}</option>`).join("")}<option value="__o" ${!CURS.includes(state.cur) || view.curOther ? "selected" : ""}>Другая…</option></select>${!CURS.includes(state.cur) || view.curOther ? `<input id="cur-custom" maxlength="6" placeholder="£, zł, CHF" aria-label="Своя валюта" value="${esc(CURS.includes(state.cur) ? "" : state.cur)}">` : ""}</label></div>`,
     storageOk ? "" : `<div class="banner"><b>Записи не сохраняются.</b> Браузер не разрешает хранить данные, и после закрытия страницы всё пропадёт. Откройте «Копия и перенос данных» внизу, нажмите «Скопировать CSV» и сохраните текст, например в заметки.</div>`,
     state.items.some(i => i.ex) ? `<div class="notice"><span><b>Сейчас здесь примеры.</b> Они показывают, как всё работает. Когда разберётесь, уберите их и вносите свои.</span><button class="sm" data-act="rm-ex">Убрать примеры</button></div>` : "",
-    summaryCard(md, prev), formCard(), listCard(md), breakdownCard(md), dynamicsCard(), catsCard(), csvCard(),
-    `<p class="soft foot">Записи хранятся только в этом браузере.</p>`,
+    summaryCard(md, prev), formCard(), listCard(md), breakdownCard(md), dynamicsCard(), catsCard(), syncCard(), csvCard(),
+    `<p class="soft foot">${sync ? "Записи хранятся в этом браузере и в вашем хранилище Google." : "Записи хранятся только в этом браузере."}</p>`,
   ].join("");
   view.flash = "";
   if (keepFocus && $(keepFocus) && ["f-name", "f-amount", "f-date", "csv", "income"].includes(keepFocus)) $(keepFocus).focus();
@@ -333,6 +337,90 @@ function restore(text) {
   return "Добавлено: " + added + ", уже были: " + skipped + (inc ? ", доходов: " + inc : "") + (bad ? ", строк с ошибкой: " + bad : "") + ".";
 }
 
+// ---------- синхронизация через Google Apps Script ----------
+// Хранилище — скрипт в вашем Google-аккаунте (family/sync/Code.gs): весь state одним JSON и номер версии rev.
+// Запись идёт с базовой версией; если на сервере уже новее (правили на другом устройстве), загружается серверная, а локальная правка откладывается в копию.
+const SYNC_KEY = KEY + "-sync", SYNC_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+\/|macros\/)s\/[\w-]+\/exec$/, KEY_RE = /^[\w-]{16,128}$/;
+let sync = null, syncBusy = false, syncDirty = false, syncTimer = null;
+const b64u = s => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = s => atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+const genKey = () => { const a = new Uint8Array(24); crypto.getRandomValues(a); return b64u(String.fromCharCode(...a)); }; // 32 знака
+const pristine = s => !s.items.some(i => !i.ex) && !Object.keys(s.income).some(k => k !== s.exInc); // только примеры или пусто
+const syncSave = () => { sync.dirty = syncDirty; try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {} }; // dirty хранится: неотправленная правка переживёт перезапуск
+const syncLink = () => location.origin + location.pathname + "#sync=" + b64u(JSON.stringify({u: sync.url, k: sync.key}));
+function loadSync() { try { const x = JSON.parse(localStorage.getItem(SYNC_KEY)); if (x && SYNC_RE.test(x.url) && KEY_RE.test(x.key)) return x; } catch (e) {} return null; }
+function syncFromHash() { // ссылка входа: адрес и ключ лежат после #, на сервер сайта они не уходят
+  const m = /^#sync=([\w-]+)$/.exec(location.hash); if (!m) return;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  try {
+    const o = JSON.parse(unb64u(m[1]));
+    if (SYNC_RE.test(o.u) && KEY_RE.test(o.k) && !(sync && sync.url === o.u && sync.key === o.k)) { sync = {url: o.u, key: o.k, rev: null}; syncSave(); view.syncMsg = "Подключено по ссылке входа."; }
+  } catch (e) {}
+}
+async function syncCall(body) {
+  const r = await fetch(body ? sync.url : sync.url + "?key=" + encodeURIComponent(sync.key), Object.assign({signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined},
+    body ? {method: "POST", headers: {"Content-Type": "text/plain;charset=utf-8"}, body: JSON.stringify(Object.assign({key: sync.key}, body))} : {}));
+  return r.json();
+}
+function applyRemote(data, rev) { // берём данные из хранилища; свои несохранённые откладываем в копию браузера
+  const s = normalize(data); if (!s) throw new Error("Данные в хранилище повреждены.");
+  const lost = syncDirty && JSON.stringify(state) !== JSON.stringify(s);
+  if (!pristine(state) && JSON.stringify(state) !== JSON.stringify(s)) { try { localStorage.setItem(KEY + "-before-sync", JSON.stringify(state)); } catch (e) {} }
+  snapForm(); state = s; sync.rev = rev; syncDirty = false; syncSave();
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { storageOk = false; }
+  return lost ? "На другом устройстве были более свежие правки: загружена их версия, ваша последняя правка сохранена в копии браузера." : "";
+}
+const syncErr = r => r.error === "key" ? "Ключ не подошёл к скрипту." : r.error === "too-big" ? "Данных слишком много для хранилища." : r.error === "setup" ? "Скрипт не настроен." : "Скрипт ответил ошибкой.";
+async function syncPush(baseRev) {
+  const sent = JSON.stringify(state), r = await syncCall({baseRev, data: state});
+  if (r.ok) { sync.rev = r.rev; if (JSON.stringify(state) === sent) syncDirty = false; else { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 500); } syncSave(); return {}; }
+  if (r.error === "conflict" && r.data) return {note: applyRemote(r.data, r.rev), changed: true};
+  throw new Error(syncErr(r));
+}
+async function syncNow() {
+  if (!sync || syncBusy || view.syncChoice) return;
+  syncBusy = true; clearTimeout(syncTimer);
+  let res = {};
+  try {
+    const r = await syncCall();
+    if (!r.ok) throw new Error(syncErr(r));
+    if (!r.data) { if (!pristine(state)) res = await syncPush(r.rev); else { sync.rev = r.rev; syncSave(); } } // хранилище пусто
+    else if (sync.rev == null && !pristine(state)) { view.syncChoice = {rev: r.rev, data: r.data, n: Array.isArray(r.data.items) ? r.data.items.length : 0}; view.syncOpen = true; res = {changed: true}; } // данные и тут, и там: спросим
+    else if (r.rev !== sync.rev) res = {note: applyRemote(r.data, r.rev), changed: true}; // на сервере новее
+    else if (syncDirty) res = await syncPush(r.rev);
+    view.syncAt = new Date().toLocaleTimeString("ru-RU", {hour: "2-digit", minute: "2-digit"}); view.syncFail = "";
+    if (res.note) view.syncMsg = res.note;
+  } catch (e) { view.syncFail = e.name === "TypeError" || e.name === "AbortError" ? "Нет связи, повторю позже." : e.message; }
+  syncBusy = false;
+  if (res.changed || res.note) render(); else { const el = $("sync-status"); if (el) el.textContent = syncStatus(); }
+}
+const syncStatus = () => view.syncFail ? view.syncFail : view.syncAt ? "Подключено, синхронизировано в " + view.syncAt + "." : "Подключено.";
+function syncGen() { view.syncUrl = $("sync-url").value; view.syncKey = genKey(); view.syncMsg = "Ключ придуман. Вставьте его в скрипт (строка SECRET) и оставьте здесь."; view.syncOpen = true; render(); }
+function syncConnect() {
+  const url = $("sync-url").value.trim(), key = $("sync-key").value.trim();
+  view.syncUrl = url; view.syncKey = key; view.syncOpen = true;
+  if (!SYNC_RE.test(url)) view.syncMsg = "Адрес скрипта начинается с https://script.google.com/ и заканчивается на /exec.";
+  else if (!KEY_RE.test(key)) view.syncMsg = "Ключ: от 16 до 128 знаков, латинские буквы, цифры, - и _.";
+  else { sync = {url, key, rev: null}; syncSave(); view.syncUrl = view.syncKey = ""; view.syncMsg = ""; view.syncFail = ""; render(); return syncNow(); }
+  render();
+}
+function syncCopyLink() {
+  const t = syncLink(), done = ok => { view.syncMsg = ok ? "Ссылка входа скопирована. Она открывает все ваши данные: никому её не показывайте." : "Не удалось скопировать автоматически. Ссылка ниже: выделите и скопируйте."; view.syncLinkText = ok ? "" : t; render(); };
+  (navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false)).then(done);
+}
+function syncCard() {
+  const c = view.syncChoice, head = `<section class="card"><details id="sync-box" ${view.syncOpen ? "open" : ""}><summary>Синхронизация с Google</summary>`, msg = `<p class="soft" id="sync-msg" aria-live="polite">${esc(view.syncMsg || "")}</p></details></section>`;
+  if (!sync) return head + `<p class="soft" style="margin-top:12px">Общее хранилище в вашем Google-аккаунте: записи одинаковы на телефоне, компьютере и у помощника, которому вы дали ссылку входа. Нужен свой скрипт Google, его выдаёт владелец приложения.</p>
+  <div class="form"><label>Адрес скрипта<input id="sync-url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(view.syncUrl || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Ключ<input id="sync-key" value="${esc(view.syncKey || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
+  <div class="acts" style="margin-top:12px"><button data-act="sync-gen">Придумать ключ</button><button class="pri" data-act="sync-connect">Подключить</button></div>` + msg;
+  return head + `<p class="soft" style="margin-top:12px" id="sync-status">${esc(syncStatus())}</p>
+  ${c ? `<p style="margin:12px 0 8px">В хранилище уже есть данные (записей: ${c.n}), и на этом устройстве тоже. Какие оставить?</p><div class="acts"><button data-act="sync-take">Взять из хранилища</button><button data-act="sync-send">Отправить с этого устройства</button></div>`
+  : `<div class="acts" style="margin-top:12px"><button data-act="sync-now">Синхронизировать</button><button data-act="sync-link">Скопировать ссылку входа</button><button class="danger" data-act="sync-off">Отключить</button></div>`}
+  ${view.syncLinkText ? `<label style="margin-top:12px">Ссылка входа<input id="sync-link" readonly value="${esc(view.syncLinkText)}"></label>` : ""}
+  <p class="soft">Ссылка входа открывает все ваши данные, никому её не показывайте.</p>` + msg;
+}
+
 // ---------- действия ----------
 function saveItem() {
   const name = $("f-name").value.trim(), amountStr = $("f-amount").value, amount = parseAmount(amountStr), date = $("f-date").value.trim(), cat = $("f-cat").value, paid = $("f-paid").checked, errs = [];
@@ -385,6 +473,13 @@ document.addEventListener("click", ev => {
   else if (a === "rm-ex") { state.items = state.items.filter(i => !i.ex); if (state.exInc) { delete state.income[state.exInc]; state.exInc = null; } }
   else if (a === "cat-add") return addCat();
   else if (a === "cat-del") state.cats = state.cats.filter(c => c.n !== b.dataset.n);
+  else if (a === "sync-gen") return syncGen();
+  else if (a === "sync-connect") return syncConnect();
+  else if (a === "sync-now") { view.syncMsg = ""; render(); return syncNow(); }
+  else if (a === "sync-link") return syncCopyLink();
+  else if (a === "sync-off") { sync = null; syncDirty = false; try { localStorage.removeItem(SYNC_KEY); } catch (e) {} view.syncMsg = "Отключено. Данные на этом устройстве остались."; view.syncLinkText = ""; view.syncAt = ""; render(); return; }
+  else if (a === "sync-take") { const c = view.syncChoice; view.syncChoice = null; view.syncMsg = applyRemote(c.data, c.rev) || "Загружены данные из хранилища, прежние данные этого устройства сохранены в копии браузера."; render(); return; }
+  else if (a === "sync-send") { const c = view.syncChoice; view.syncChoice = null; sync.rev = c.rev; syncDirty = true; syncSave(); render(); return syncNow(); }
   else if (a === "csv-copy") return copyCsv();
   else if (a === "csv-dl") { const u = URL.createObjectURL(new Blob(["﻿" + toCsv()], {type: "text/csv;charset=utf-8"})), l = document.createElement("a"); l.href = u; l.download = "semeinyi-byudzhet-" + todayStr() + ".csv"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 1500); return; }
   else if (a === "csv-restore") { const t = $("csv").value; view.msg = t.trim() ? restore(t) : "Вставьте CSV в поле или выберите файл."; }
@@ -408,7 +503,7 @@ document.addEventListener("change", ev => {
   else if (id === "f-date") { if (!view.paidTouched && !(view.edit && view.edit.id)) $("f-paid").checked = ev.target.value <= todayStr(); } // будущая дата = план
   else if (id === "csv-file" && ev.target.files[0]) ev.target.files[0].text().then(t => { view.msg = restore(t); save(); render(); });
 });
-document.addEventListener("toggle", ev => { if (ev.target.id === "csv-box") view.csvOpen = ev.target.open; }, true);
+document.addEventListener("toggle", ev => { if (ev.target.id === "csv-box") view.csvOpen = ev.target.open; else if (ev.target.id === "sync-box") view.syncOpen = ev.target.open; }, true);
 document.addEventListener("keydown", ev => { if (ev.key === "Enter" && ["f-name", "f-amount", "f-date"].includes(ev.target.id)) { ev.preventDefault(); saveItem(); } else if (ev.key === "Enter" && ev.target.id === "income") { ev.preventDefault(); setIncome(ev.target.value); } else if (ev.key === "Enter" && ev.target.id === "cat-new") { ev.preventDefault(); addCat(); } });
 
 // ---------- самопроверка ----------
@@ -424,7 +519,10 @@ function selfCheck() {
   state = keep; const pass = ok.every(Boolean); console[pass ? "log" : "error"]("selfCheck", pass ? "OK" : JSON.stringify(ok)); return pass;
 }
 
-state = load(); probeStorage(); selfCheck(); render();
+state = load(); probeStorage(); selfCheck(); sync = loadSync(); syncDirty = !!(sync && sync.dirty); syncFromHash(); render();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); });
+setInterval(() => { if (!document.hidden) syncNow(); }, 45000);
+if (sync) syncNow();
 </script>
 
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
