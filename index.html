@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jXmTa5zxc0d7Hz6+qpnf7DA2vzoV61fPYN3sjUvB8PQ=' 'sha256-Ty05PIXXqK1h5gx9j/ewwVrYlz+3ZuEhOGuC0LuBi0E='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-24oXwCjJzqLai1M7rJU1Z6LR0KW4ngjm7tZCK9DNBRc=' 'sha256-Ty05PIXXqK1h5gx9j/ewwVrYlz+3ZuEhOGuC0LuBi0E='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1f7a74">
@@ -536,6 +536,8 @@ async function syncDiag() { // «Проверить соединение»: от
   const sg = () => AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined, L = [], er = e => e.name + ": " + e.message;
   view.syncDiag = {lines: ["Проверяю…"], verdict: ""}; render();
   const offline = navigator.onLine === false;
+  const id = (/\/macros\/s\/([^/]+)\//.exec(sync.url) || [])[1]; // для сверки с адресом у помощника; середина скрыта
+  L.push("Адрес скрипта в этом браузере: " + (id ? id.slice(0, 8) + "…" + id.slice(-6) + " (" + id.length + " симв.)" : "не распознан"));
   L.push("Интернет на устройстве: " + (offline ? "нет" : "есть"));
   let reach = false, read = null;
   try { await fetch(sync.url + "?key=probe", {mode: "no-cors", signal: sg()}); reach = true; L.push("Google отвечает на запрос: да"); } catch (e) { L.push("Google отвечает на запрос: нет (" + er(e) + ")"); }
@@ -544,7 +546,7 @@ async function syncDiag() { // «Проверить соединение»: от
     L.push("Ответ скрипта: HTTP " + r.status + (r.redirected ? ", с перенаправлением" : ""));
     try { const j = JSON.parse(t); read = j.ok ? "ok" : j.error === "key" ? "key" : "json"; L.push(j.ok ? "Скрипт ответил верно" : "Скрипт ответил ошибкой: " + (j.error || "?")); } catch (e) { read = "html"; L.push("Ответ не JSON, начало: " + t.slice(0, 60).replace(/\s+/g, " ")); }
   } catch (e) { L.push("Прочитать ответ не удалось (" + er(e) + ")"); }
-  const v = offline ? "Нет интернета на этом устройстве." : !reach ? "Google не открывается с этого устройства. Проверьте сеть, VPN, блокировщики рекламы и режим «Защита приватности», затем откройте адрес в новой вкладке." : read === "ok" ? "Связь с хранилищем есть." : read === "key" ? "Скрипт найден, но ключ не подошёл: нажмите «Скопировать новый код»." : read === "html" ? "Адрес открывается, но это не скрипт хранилища или он не развёрнут новой версией. Проверьте адрес и «Версия: Новая версия»." : "Google отвечает, но приложение не может прочитать ответ: адрес неверный или в развёртывании стоит не «У кого есть доступ: Все».";
+  const v = offline ? "Нет интернета на этом устройстве." : !reach ? "Google не открывается с этого устройства. Проверьте сеть, VPN, блокировщики рекламы и режим «Защита приватности», затем откройте адрес в новой вкладке." : read === "ok" ? "Связь с хранилищем есть." : read === "key" ? "Скрипт найден, но ключ не подошёл: нажмите «Скопировать новый код»." : read === "html" ? "Адрес открывается, но это не скрипт хранилища или он не развёрнут новой версией. Проверьте адрес и «Версия: Новая версия»." : "Google отвечает, но приложение не может прочитать ответ: адрес неверный (Google пишет «Файл не обнаружен», если такого развёртывания нет: сверьте начало и конец адреса выше с тем, что у помощника) или в развёртывании стоит не «У кого есть доступ: Все».";
   view.syncDiag = {lines: L, verdict: v}; render();
   if (read === "ok") syncNow();
 }
