@@ -64,6 +64,18 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;accent-color:va
 .chip button{min-height:32px;padding:0 10px;font-size:14px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .top select{width:auto;min-width:84px}
+.top h1{margin:0}
+label.cur{grid-auto-flow:column;align-items:center;gap:8px}
+label.cur select{min-height:44px}
+label.cur input{width:6.5em;min-height:44px}
+.notice{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--chip);border-radius:12px;padding:12px 14px;font-size:15px}
+.notice span{flex:1;min-width:200px}
+.flash{color:var(--ok);font-size:15px;margin:0 0 10px;overflow-wrap:anywhere}
+.foot{text-align:center;margin:0}
+button.ghost{background:transparent;border-color:transparent;color:var(--soft)}
+button.ghost.danger{color:var(--bad)}
+summary{cursor:pointer;font-size:17px;font-weight:600;min-height:44px;display:flex;align-items:center}
+summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:8px}
 .sum{border-top:1px solid var(--line);margin-top:14px;padding-top:12px;display:grid;gap:8px}
 </style>
 <main id="app"></main>
@@ -161,11 +173,13 @@ function render() {
   const keepFocus = document.activeElement && document.activeElement.id;
   const md = monthData(view.month), prev = monthData(shiftMonth(view.month, -1));
   $("app").innerHTML = [
-    `<div class="top"><h1>Семейный бюджет</h1></div>`,
-    storageOk ? "" : `<div class="banner"><b>Записи не сохраняются.</b> Браузер не разрешает хранить данные, и после закрытия страницы всё пропадёт. Нажмите «Скопировать CSV» внизу и сохраните текст, например в заметки.</div>`,
-    summaryCard(md, prev), formCard(), listCard(md), catsCard(), csvCard(),
-    `<div class="top"><span class="soft">Записи хранятся только в этом браузере.</span><label style="grid-auto-flow:column;align-items:center;gap:8px">Валюта<select id="cur">${CURS.map(c => `<option ${c === state.cur && !view.curOther ? "selected" : ""}>${c}</option>`).join("")}<option value="__o" ${!CURS.includes(state.cur) || view.curOther ? "selected" : ""}>Другая…</option></select>${!CURS.includes(state.cur) || view.curOther ? `<input id="cur-custom" maxlength="6" placeholder="£, zł, CHF" aria-label="Своя валюта" value="${esc(CURS.includes(state.cur) ? "" : state.cur)}" style="width:6.5em">` : ""}</label></div>`,
+    `<div class="top"><h1>Семейный бюджет</h1><label class="cur">Валюта<select id="cur">${CURS.map(c => `<option ${c === state.cur && !view.curOther ? "selected" : ""}>${c}</option>`).join("")}<option value="__o" ${!CURS.includes(state.cur) || view.curOther ? "selected" : ""}>Другая…</option></select>${!CURS.includes(state.cur) || view.curOther ? `<input id="cur-custom" maxlength="6" placeholder="£, zł, CHF" aria-label="Своя валюта" value="${esc(CURS.includes(state.cur) ? "" : state.cur)}">` : ""}</label></div>`,
+    storageOk ? "" : `<div class="banner"><b>Записи не сохраняются.</b> Браузер не разрешает хранить данные, и после закрытия страницы всё пропадёт. Откройте «Копия и перенос данных» внизу, нажмите «Скопировать CSV» и сохраните текст, например в заметки.</div>`,
+    state.items.some(i => i.ex) ? `<div class="notice"><span><b>Сейчас здесь примеры.</b> Они показывают, как всё работает. Когда разберётесь, уберите их и вносите свои.</span><button class="sm" data-act="rm-ex">Убрать примеры</button></div>` : "",
+    summaryCard(md, prev), formCard(), listCard(md), breakdownCard(md), catsCard(), csvCard(),
+    `<p class="soft foot">Записи хранятся только в этом браузере.</p>`,
   ].join("");
+  view.flash = "";
   if (keepFocus && $(keepFocus) && ["f-name", "f-amount", "f-date", "csv", "income"].includes(keepFocus)) $(keepFocus).focus();
 }
 
@@ -173,9 +187,7 @@ function summaryCard(md, prev) {
   let cmp;
   if (!prev.total) cmp = md.total ? "В прошлом месяце расходов не было." : "Пока нет расходов.";
   else if (!md.total) cmp = "В прошлом месяце: " + money(prev.total) + ".";
-  else { const p = (md.total - prev.total) / prev.total * 100; cmp = "Всего с планами к прошлому месяцу: " + (p > 0 ? "+" : "") + p.toFixed(1).replace(".", ",") + "% (было " + money(prev.total) + ")."; }
-  let off = 0;
-  const arcs = md.byCat.map(x => { const p = x.v / md.total * 100, el = `<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c.c}" stroke-width="5.5" stroke-dasharray="${p} ${100 - p}" stroke-dashoffset="${25 - off}"/>`; off += p; return el; }).join("");
+  else { const p = (md.total - prev.total) / prev.total * 100; cmp = "К прошлому месяцу: " + (p > 0 ? "+" : "") + p.toFixed(1).replace(".", ",") + "% (было " + money(prev.total) + ")."; }
   const now = md.income - md.paid, after = md.income - md.total;
   return `<section class="card"><div class="nav"><button data-act="mprev" aria-label="Предыдущий месяц">←</button><strong>${monthLabel(view.month)}</strong><button data-act="mnext" aria-label="Следующий месяц">→</button></div>
   <div class="acts" style="justify-content:space-between;align-items:center"><div><div class="soft">Потрачено</div><div class="big num">${money(md.paid)}</div></div>${view.month !== todayYM() ? `<button class="sm" data-act="mnow">Текущий месяц</button>` : ""}</div>
@@ -184,7 +196,15 @@ function summaryCard(md, prev) {
   <div class="sum"><label>Доход за месяц<input id="income" inputmode="decimal" value="${md.income ? esc(amtStr(md.income)) : ""}" placeholder="Например, 60 000" autocomplete="off"></label>
   <div class="err">${esc(view.incErr)}</div>
   ${md.income ? `<div class="row"><span>Остаток сейчас</span><span class="num ${now < 0 ? "bad" : ""}"><b>${money(now)}</b></span></div>${md.plan ? `<div class="row"><span>После всех платежей</span><span class="num ${after < 0 ? "bad" : "ok"}"><b>${money(after)}</b></span></div>` : ""}` : ""}</div>
-  ${md.total ? `<div class="donut" role="img" aria-label="Круговая диаграмма расходов и планов"><svg viewBox="0 0 42 42"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--chip)" stroke-width="5.5"/>${arcs}</svg><div><span class="soft">с планами</span><b>${money(md.total)}</b></div></div>` : ""}
+  </section>`;
+}
+
+function breakdownCard(md) {
+  if (!md.total) return "";
+  let off = 0;
+  const arcs = md.byCat.map(x => { const p = x.v / md.total * 100, el = `<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c.c}" stroke-width="5.5" stroke-dasharray="${p} ${100 - p}" stroke-dashoffset="${25 - off}"/>`; off += p; return el; }).join("");
+  return `<section class="card"><h2>По категориям</h2>
+  <div class="donut" role="img" aria-label="Круговая диаграмма расходов и планов"><svg viewBox="0 0 42 42"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--chip)" stroke-width="5.5"/>${arcs}</svg><div><span class="soft">с планами</span><b>${money(md.total)}</b></div></div>
   ${md.byCat.map(x => `<div class="cat"><div class="row"><span><i class="dot" style="background:${x.c.c}"></i>${esc(x.c.n)}</span><span class="num">${money(x.v)} · ${Math.round(x.v / md.total * 100)}%</span></div><div class="bar"><i style="width:${x.v / md.total * 100}%;background:${x.c.c}"></i></div></div>`).join("")}
   </section>`;
 }
@@ -195,25 +215,24 @@ function formCard() {
   return `<section class="card" id="form"><h2>${e.id ? "Изменить запись" : "Новая запись"}</h2>
   <div class="form">
    <label>Название<input id="f-name" value="${esc(e.name)}" placeholder="Например, продукты" autocomplete="off"></label>
-   <label>Сумма<input id="f-amount" inputmode="decimal" value="${esc(e.amountStr)}" placeholder="1 250,50" autocomplete="off"></label>
-   <label>Дата (для плана: когда платить)<input id="f-date" type="date" value="${esc(e.date)}"></label>
+   <label>Сумма, ${esc(state.cur)}<input id="f-amount" inputmode="decimal" value="${esc(e.amountStr)}" placeholder="1 250,50" autocomplete="off"></label>
+   <label>Дата<input id="f-date" type="date" value="${esc(e.date)}"></label>
    <label>Категория<select id="f-cat">${state.cats.map(c => `<option ${c.n === e.cat ? "selected" : ""}>${esc(c.n)}</option>`).join("")}</select></label>
   </div>
-  <label class="chk" style="margin-top:12px"><input type="checkbox" id="f-paid" ${paid ? "checked" : ""}>Оплачено <span class="soft">(без галочки это план на будущее)</span></label>
-  <div class="err" id="f-err" style="margin:10px 0">${view.errors.map(esc).join("<br>")}</div>
+  <label class="chk" style="margin-top:12px"><input type="checkbox" id="f-paid" ${paid ? "checked" : ""}>Оплачено <span class="soft">(без галочки — план на будущее, дата = когда платить)</span></label>
+  <div class="err" id="f-err" role="alert" style="margin:10px 0">${view.errors.map(esc).join("<br>")}</div>
+  ${view.flash ? `<div class="flash" role="status">${esc(view.flash)}</div>` : ""}
   <div class="acts"><button class="pri" data-act="save">${e.id ? "Сохранить" : "Добавить"}</button>${e.id ? `<button data-act="cancel">Отмена</button>` : ""}</div></section>`;
 }
 
 function listCard(md) {
-  const hasEx = state.items.some(i => i.ex);
   const rows = md.items.slice().sort((a, b) => (a.paid - b.paid) || b.date.localeCompare(a.date) || a.name.localeCompare(b.name)).map(i => {
     const ask = view.confirm === i.id;
     return `<div class="item"><div class="row"><span><i class="dot" style="background:${color(i.cat)}"></i>${esc(i.name)}${i.paid ? "" : `<span class="badge plan">план</span>`}${i.ex ? `<span class="badge">пример</span>` : ""}</span><span class="num">${money(i.amount)}</span></div>
     <div class="soft">${fmtDate(i.date)} · ${esc(i.cat)}</div>
-    <div class="acts" style="margin-top:8px">${ask ? `<span class="bad" style="align-self:center">Удалить?</span><button class="sm danger" data-act="del-yes" data-id="${i.id}">Да, удалить</button><button class="sm" data-act="del-no">Отмена</button>` : `${i.paid ? "" : `<button class="sm pri" data-act="pay" data-id="${i.id}">Оплачено</button>`}<button class="sm" data-act="edit" data-id="${i.id}">Изменить</button><button class="sm danger" data-act="del" data-id="${i.id}">Удалить</button>`}</div></div>`;
+    <div class="acts" style="margin-top:8px">${ask ? `<span class="bad" style="align-self:center">Удалить?</span><button class="sm danger" data-act="del-yes" data-id="${i.id}">Да, удалить</button><button class="sm" data-act="del-no">Отмена</button>` : `${i.paid ? "" : `<button class="sm pri" data-act="pay" data-id="${i.id}">Оплачено</button>`}<button class="sm ghost" data-act="edit" data-id="${i.id}">Изменить</button><button class="sm ghost danger" data-act="del" data-id="${i.id}">Удалить</button>`}</div></div>`;
   }).join("");
   return `<section class="card"><h2>Записи за ${monthLabel(view.month)}</h2>
-  ${hasEx ? `<div class="acts" style="margin-bottom:8px;align-items:center"><span class="soft" style="flex:1;min-width:160px">Это примеры, чтобы было видно, как всё работает.</span><button class="sm" data-act="rm-ex">Убрать примеры</button></div>` : ""}
   ${rows || `<p class="soft" style="margin:0">В этом месяце записей нет. Добавьте первую в форме выше.</p>`}</section>`;
 }
 
@@ -228,14 +247,14 @@ function catsCard() {
 }
 
 function csvCard() {
-  return `<section class="card"><h2>Копия записей</h2>
-  <p class="soft" style="margin-top:0">Файл CSV открывается в Excel и Google Таблицах. Так же записи переносятся на другое устройство: скопируйте здесь, вставьте там в поле ниже и нажмите «Восстановить». Доходы за месяцы тоже сохраняются.</p>
+  return `<section class="card"><details id="csv-box" ${view.csvOpen ? "open" : ""}><summary>Копия и перенос данных</summary>
+  <p class="soft" style="margin-top:12px">Файл CSV открывается в Excel и Google Таблицах. Так же записи переносятся на другое устройство: скопируйте здесь, вставьте там в поле ниже и нажмите «Восстановить». Доходы за месяцы тоже сохраняются.</p>
   <div class="acts">${canDownload ? `<button data-act="csv-dl">Скачать CSV</button>` : ""}<button data-act="csv-copy">Скопировать CSV</button></div>
   <h2 style="margin-top:20px">Восстановить</h2>
   <label>Текст CSV<textarea id="csv" placeholder="Дата;Название;Сумма;Категория;Оплачено"></textarea></label>
   <div class="acts" style="margin-top:10px"><button data-act="csv-restore">Восстановить из текста</button></div>
   <label style="margin-top:12px">Или файл CSV<input type="file" id="csv-file" accept=".csv,text/csv,text/plain" style="padding:12px 14px"></label>
-  <p class="soft" id="csv-msg" aria-live="polite">${esc(view.msg)}</p></section>`;
+  <p class="soft" id="csv-msg" aria-live="polite">${esc(view.msg)}</p></details></section>`;
 }
 
 // ---------- CSV ----------
@@ -292,6 +311,7 @@ function saveItem() {
   const target = id && state.items.find(i => i.id === id);
   if (target) Object.assign(target, {name, amount, date, cat, paid, ex: false}); // правленый пример уже не пример
   else state.items.push({id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, amount, date, cat, paid});
+  view.flash = (target ? "Сохранено: " : "Добавлено: ") + name + " — " + money(amount) + (paid ? "" : " (план)");
   view.month = ymOf(date); view.edit = null; view.errors = []; view.paidTouched = false; save(); render(); $("f-name").focus();
 }
 function setIncome(v) {
@@ -354,7 +374,8 @@ document.addEventListener("change", ev => {
   else if (id === "f-date") { if (!view.paidTouched && !(view.edit && view.edit.id)) $("f-paid").checked = ev.target.value <= todayStr(); } // будущая дата = план
   else if (id === "csv-file" && ev.target.files[0]) ev.target.files[0].text().then(t => { view.msg = restore(t); save(); render(); });
 });
-document.addEventListener("keydown", ev => { if (ev.key === "Enter" && ["f-name", "f-amount", "f-date"].includes(ev.target.id)) { ev.preventDefault(); saveItem(); } else if (ev.key === "Enter" && ev.target.id === "cat-new") { ev.preventDefault(); addCat(); } });
+document.addEventListener("toggle", ev => { if (ev.target.id === "csv-box") view.csvOpen = ev.target.open; }, true);
+document.addEventListener("keydown", ev => { if (ev.key === "Enter" && ["f-name", "f-amount", "f-date"].includes(ev.target.id)) { ev.preventDefault(); saveItem(); } else if (ev.key === "Enter" && ev.target.id === "income") { ev.preventDefault(); setIncome(ev.target.value); } else if (ev.key === "Enter" && ev.target.id === "cat-new") { ev.preventDefault(); addCat(); } });
 
 // ---------- самопроверка ----------
 function selfCheck() {
