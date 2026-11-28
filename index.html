@@ -24,9 +24,11 @@ main{max-width:640px;margin:0 auto;display:grid;gap:16px;grid-template-columns:m
 h1{font-size:24px;line-height:1.2;margin:4px 0 0;font-weight:700;text-wrap:balance}
 h2{font-size:17px;margin:0 0 12px;font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;min-width:0}
-.row>span:first-child{min-width:0;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:2px 12px;min-width:0;flex-wrap:wrap}
+.row>span:first-child{flex:1 1 6em;min-width:0;overflow-wrap:anywhere}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.row>.num,.big.num{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.row>.num{margin-left:auto;text-align:right}
 .big{overflow-wrap:anywhere;font-size:32px;font-weight:700;line-height:1.15;letter-spacing:-.01em}
 .soft{color:var(--soft);font-size:14px;overflow-wrap:anywhere}
 .bad{color:var(--bad)}
@@ -204,7 +206,7 @@ function breakdownCard(md) {
   let off = 0;
   const arcs = md.byCat.map(x => { const p = x.v / md.total * 100, el = `<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${x.c.c}" stroke-width="5.5" stroke-dasharray="${p} ${100 - p}" stroke-dashoffset="${25 - off}"/>`; off += p; return el; }).join("");
   return `<section class="card"><h2>По категориям</h2>
-  <div class="donut" role="img" aria-label="Круговая диаграмма расходов и планов"><svg viewBox="0 0 42 42"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--chip)" stroke-width="5.5"/>${arcs}</svg><div><span class="soft">с планами</span><b>${money(md.total)}</b></div></div>
+  <div class="donut" role="img" aria-label="Круговая диаграмма расходов и планов"><svg viewBox="0 0 42 42"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--chip)" stroke-width="5.5"/>${arcs}</svg><div><span class="soft">с планами</span><b${money(md.total).length > 12 ? ' style="font-size:12px"' : ""}>${money(md.total)}</b></div></div>
   ${md.byCat.map(x => `<div class="cat"><div class="row"><span><i class="dot" style="background:${x.c.c}"></i>${esc(x.c.n)}</span><span class="num">${money(x.v)} · ${Math.round(x.v / md.total * 100)}%</span></div><div class="bar"><i style="width:${x.v / md.total * 100}%;background:${x.c.c}"></i></div></div>`).join("")}
   </section>`;
 }
